@@ -1,0 +1,3867 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Optik Form &amp; Sınav Sistemi</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    /* Temel renk ve yüzey tanımları */
+    :root {
+      --bg: #0f172a;
+      --surface: #111827;
+      --card: #1e293b;
+      --card-2: #162033;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #16a34a;
+      --danger: #dc2626;
+      --accent: #0ea5e9;
+      --radius: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    button, input, select {
+      font-family: inherit;
+      font-size: 14px;
+    }
+
+    button {
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* Üst başlık çubuğu */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: rgba(15, 23, 42, 0.96);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .menu-btn {
+      width: 42px;
+      height: 42px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 20px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .menu-btn:hover {
+      background: var(--card-2);
+      border-color: var(--accent);
+    }
+
+    .brand-wrap {
+      min-width: 0;
+    }
+
+    .brand-title {
+      font-size: 15px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .ctx-select {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      max-width: 145px;
+    }
+
+    /* Sol çekmece menü */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(2, 6, 23, 0.65);
+    }
+
+    .drawer {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 270px;
+      max-width: 82vw;
+      z-index: 60;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 14px;
+      gap: 6px;
+      overflow-y: auto;
+    }
+
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 10px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .drawer-title {
+      font-size: 15px;
+      font-weight: 800;
+    }
+
+    .nav-item {
+      width: 100%;
+      text-align: left;
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text);
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+    }
+
+    .nav-item:hover {
+      background: var(--card);
+    }
+
+    .nav-item.active {
+      background: rgba(37, 99, 235, 0.22);
+      border-color: var(--primary);
+      color: #93c5fd;
+    }
+
+    /* Ana içerik alanı */
+    .container {
+      width: 100%;
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 14px;
+    }
+
+    .view-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+
+    .subcard {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      margin-top: 10px;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .card-title {
+      font-size: 16px;
+      font-weight: 800;
+    }
+
+    .muted {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    @media (max-width: 680px) {
+      .grid-2, .grid-3 {
+        grid-template-columns: 1fr;
+      }
+      .ctx-select {
+        max-width: 112px;
+      }
+    }
+
+    .lbl {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .inp, .sel {
+      width: 100%;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      min-height: 42px;
+    }
+
+    .inp:focus, .sel:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    /* Butonlar */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 42px;
+      padding: 9px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 13px;
+    }
+
+    .btn:hover {
+      background: #1f2937;
+    }
+
+    .btn-sm {
+      min-height: 36px;
+      padding: 6px 10px;
+      font-size: 12px;
+      border-radius: 8px;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-success {
+      background: var(--success);
+      border-color: var(--success);
+      color: #ffffff;
+    }
+
+    .btn-danger {
+      background: rgba(220, 38, 38, 0.16);
+      border-color: rgba(220, 38, 38, 0.5);
+      color: #fca5a5;
+    }
+
+    .btn-danger:hover {
+      background: var(--danger);
+      color: #ffffff;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .pill-blue {
+      background: rgba(14, 165, 233, 0.16);
+      border-color: rgba(14, 165, 233, 0.45);
+      color: #7dd3fc;
+    }
+
+    .pill-green {
+      background: rgba(22, 163, 74, 0.18);
+      border-color: rgba(22, 163, 74, 0.5);
+      color: #86efac;
+    }
+
+    /* Test ve liste kartları */
+    .test-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+
+    .test-item.active {
+      border-color: var(--primary);
+      background: rgba(37, 99, 235, 0.14);
+    }
+
+    .test-title {
+      font-weight: 800;
+      font-size: 14px;
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .section-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+    }
+
+    /* Görsel optik form önizleme kağıdı (Tek A4 sayfaya sığacak sıkı düzen) */
+    .form-sheet-preview {
+      background: #ffffff;
+      color: #0f172a;
+      border-radius: 10px;
+      padding: 12px;
+      border: 2px solid #1e293b;
+      width: 100%;
+      max-width: 210mm;
+      margin: 0 auto;
+    }
+
+    .sheet-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 6px;
+      margin-bottom: 6px;
+      border-bottom: 1.5px solid #0f172a;
+      flex-wrap: wrap;
+    }
+
+    .sheet-title {
+      font-weight: 800;
+      font-size: 13px;
+    }
+
+    .sheet-meta {
+      font-size: 11px;
+      color: #334155;
+      font-weight: 600;
+    }
+
+    /* Her formda yer alan Öğrenci No, Ad Soyad ve Sınıf alanları */
+    .sheet-student-info {
+      display: grid;
+      grid-template-columns: 115px 1fr 115px;
+      gap: 8px;
+      padding: 6px 8px;
+      margin-bottom: 8px;
+      border: 1.2px solid #334155;
+      border-radius: 6px;
+      background: #f8fafc;
+      font-size: 11px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .sheet-info-field {
+      display: flex;
+      align-items: baseline;
+      gap: 4px;
+      border-bottom: 1px dashed #64748b;
+      padding-bottom: 2px;
+      min-width: 0;
+    }
+
+    .sheet-info-line {
+      flex: 1;
+      min-width: 30px;
+    }
+
+    @media (max-width: 540px) {
+      .sheet-student-info {
+        grid-template-columns: 1fr;
+        gap: 6px;
+      }
+    }
+
+    @page {
+      size: A4 portrait;
+      margin: 8mm;
+    }
+
+    @media print {
+      body {
+        background: #ffffff !important;
+        color: #0f172a !important;
+      }
+      .topbar, .drawer, .drawer-backdrop, .toast,
+      .view-bar, #view-forms > .card:not(:first-child),
+      #view-forms .grid-3, #view-forms .grid-2,
+      #view-forms > .card > .card-head,
+      #view-forms > .card > .row,
+      #form-preview-box .card-head {
+        display: none !important;
+      }
+      .container, #view-forms, #view-forms > .card, #form-preview-box {
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        background: transparent !important;
+        max-width: 100% !important;
+      }
+      .form-sheet-preview {
+        width: 100% !important;
+        max-width: none !important;
+        border: 1.5px solid #0f172a !important;
+        border-radius: 0 !important;
+        padding: 6mm !important;
+        box-shadow: none !important;
+      }
+    }
+
+    .sheet-groups {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 8px;
+      align-items: start;
+    }
+
+    .sheet-group-box {
+      border: 1px solid #94a3b8;
+      border-radius: 6px;
+      padding: 6px;
+      background: #f8fafc;
+    }
+
+    .sheet-group-title {
+      font-size: 11px;
+      font-weight: 800;
+      margin-bottom: 5px;
+      padding-bottom: 3px;
+      border-bottom: 1px solid #cbd5e1;
+      color: #0f172a;
+    }
+
+    .sheet-cols {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+      gap: 6px;
+      align-items: start;
+    }
+
+    .sheet-sub-col {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 5px;
+      padding: 4px 5px;
+    }
+
+    .sheet-sub-title {
+      font-size: 10px;
+      font-weight: 800;
+      color: #1e293b;
+      margin: 0 0 3px;
+      padding-bottom: 2px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    .bubble-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+
+    .bubble-qno {
+      min-width: 20px;
+      text-align: right;
+      color: #0f172a;
+    }
+
+    .bubble-row {
+      display: inline-flex;
+      gap: 3px;
+    }
+
+    .bubble {
+      width: 21px;
+      height: 21px;
+      border-radius: 999px;
+      border: 1.3px solid #1e293b;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 800;
+      color: #0f172a;
+      background: #ffffff;
+    }
+
+    .bubble-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    /* Sınav oku alanı */
+    canvas.omr-canvas {
+      width: 100%;
+      max-height: 420px;
+      display: block;
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      touch-action: none;
+    }
+
+    .q-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 8px;
+      max-height: 360px;
+      overflow-y: auto;
+      padding: 4px;
+    }
+
+    .q-cell {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 7px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .opt-group {
+      display: inline-flex;
+      gap: 3px;
+      flex-wrap: wrap;
+    }
+
+    .opt-btn {
+      width: 23px;
+      height: 23px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 0;
+    }
+
+    .opt-btn.picked {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+
+    /* Bildirim */
+    .toast {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 90;
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid var(--accent);
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+      max-width: 92vw;
+    }
+  </style>
+</head>
+<body>
+  <!-- Üst Menü ve Bağlam Çubuğu -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" id="btn-menu-open" class="menu-btn" aria-label="Menüyü Aç">☰</button>
+      <div class="brand-wrap">
+        <div class="brand-title">Optik Form &amp; Sınav Sistemi</div>
+        <div id="top-context-sub" class="brand-sub">Okul • Sınıf • Test</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <select id="top-class-select" class="ctx-select" aria-label="Aktif Sınıf"></select>
+      <select id="top-exam-select" class="ctx-select" aria-label="Aktif Test"></select>
+    </div>
+  </header>
+
+  <!-- Sol Çekmece Menü -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+  <nav id="side-drawer" class="drawer hidden" aria-label="Ana Menü">
+    <div class="drawer-head">
+      <span class="drawer-title">Menü</span>
+      <button type="button" id="btn-menu-close" class="btn btn-sm" aria-label="Menüyü Kapat">✕</button>
+    </div>
+    <button type="button" class="nav-item active" data-nav="tests">📝 Testler</button>
+    <button type="button" class="nav-item" data-nav="students">👨‍🎓 Öğrenciler</button>
+    <button type="button" class="nav-item" data-nav="classes">🏫 Sınıflar</button>
+    <button type="button" class="nav-item" data-nav="schools">🏛️ Okullar</button>
+    <button type="button" class="nav-item" data-nav="scan">📷 Sınav Oku</button>
+    <button type="button" class="nav-item" data-nav="forms">📐 Optik Formlar</button>
+    <button type="button" class="nav-item" data-nav="settings">⚙️ Ayarlar</button>
+  </nav>
+
+  <main class="container">
+    <!-- 1. TESTLER (ANA EKRAN) -->
+    <section id="view-tests">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <div class="row">
+            <button type="button" id="btn-toggle-new-test" class="btn btn-primary">+ Test Oluştur</button>
+            <button type="button" id="btn-go-scan" class="btn">📷 Sınav Oku</button>
+          </div>
+          <span id="active-test-badge" class="pill pill-blue">Aktif Test: Yok</span>
+        </div>
+
+        <div id="new-test-panel" class="subcard hidden">
+          <div class="card-head" style="margin-bottom:8px;">
+            <span class="card-title" style="font-size:14px;">Yeni Test Oluştur</span>
+            <button type="button" id="btn-cancel-new-test-x" class="btn btn-sm" aria-label="Vazgeç ve Kapat">✕ Vazgeç</button>
+          </div>
+          <div class="grid-3" style="margin-bottom:10px;">
+            <div>
+              <label class="lbl" for="new-test-name">Test Adı</label>
+              <input id="new-test-name" type="text" class="inp" placeholder="Örn: 8. Sınıf LGS Deneme - 1">
+            </div>
+            <div>
+              <label class="lbl" for="new-test-preset">Test Formatı</label>
+              <select id="new-test-preset" class="sel">
+                <option value="lgs90">LGS Hazır Format (90 Soru — Sözel &amp; Sayısal)</option>
+                <option value="saved">Kayıtlı Optik Form Seç</option>
+                <option value="custom">Özel Soru Sayısı Belirle</option>
+              </select>
+            </div>
+            <div id="new-test-form-wrap">
+              <label class="lbl" for="new-test-form">Optik Form Şablonu</label>
+              <select id="new-test-form" class="sel"></select>
+            </div>
+          </div>
+
+          <!-- Özel Soru Sayısı Seçimi -->
+          <div id="new-test-custom-box" class="section-box hidden" style="margin-bottom:10px;">
+            <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+              <span style="font-weight:800; font-size:13px;">Ders Soru Sayıları &amp; Düzen</span>
+              <span id="nt-total-pill" class="pill pill-green">Toplam: 90 Soru</span>
+            </div>
+            <div class="grid-3" style="margin-bottom:8px;">
+              <div>
+                <label class="lbl" for="nt-layout">Sözel / Sayısal Düzeni</label>
+                <select id="nt-layout" class="sel">
+                  <option value="split">Sözel ve Sayısal Ayrı</option>
+                  <option value="single">Tek Blok</option>
+                </select>
+              </div>
+              <div>
+                <label class="lbl" for="nt-options">Şık Sayısı</label>
+                <select id="nt-options" class="sel">
+                  <option value="3">3 Şık (A-C)</option>
+                  <option value="4" selected>4 Şık (A-D)</option>
+                  <option value="5">5 Şık (A-E)</option>
+                </select>
+              </div>
+              <div>
+                <label class="lbl">Hızlı Şablon</label>
+                <button type="button" id="btn-nt-fill-lgs" class="btn btn-sm" style="width:100%;">LGS 90 Soru Doldur</button>
+              </div>
+            </div>
+            <div class="grid-3">
+              <div><label class="lbl" for="ntq-TR">Türkçe</label><input id="ntq-TR" type="number" min="0" max="60" value="20" class="inp nt-q-inp"></div>
+              <div><label class="lbl" for="ntq-INK">İnkılap Tarihi</label><input id="ntq-INK" type="number" min="0" max="60" value="10" class="inp nt-q-inp"></div>
+              <div><label class="lbl" for="ntq-DIN">Din Kültürü</label><input id="ntq-DIN" type="number" min="0" max="60" value="10" class="inp nt-q-inp"></div>
+              <div><label class="lbl" for="ntq-ING">İngilizce</label><input id="ntq-ING" type="number" min="0" max="60" value="10" class="inp nt-q-inp"></div>
+              <div><label class="lbl" for="ntq-MAT">Matematik</label><input id="ntq-MAT" type="number" min="0" max="60" value="20" class="inp nt-q-inp"></div>
+              <div><label class="lbl" for="ntq-FEN">Fen Bilimleri</label><input id="ntq-FEN" type="number" min="0" max="60" value="20" class="inp nt-q-inp"></div>
+            </div>
+          </div>
+
+          <!-- Cevap Anahtarı Yükleme / Girme Alanı -->
+          <div class="section-box" style="margin-bottom:10px;">
+            <div class="card-head" style="margin-bottom:8px;">
+              <div>
+                <span style="font-weight:800; font-size:13px;">🔑 Cevap Anahtarı Yükle / Düzenle</span>
+                <div id="nt-key-info" class="muted">A ve B kitapçığı cevap anahtarını yapıştırabilir veya şıklara dokunarak girebilirsiniz.</div>
+              </div>
+              <div class="row">
+                <select id="nt-key-booklet" class="sel" style="width:auto; min-height:36px; padding:6px 10px;">
+                  <option value="A">A Kitapçığı</option>
+                  <option value="B">B Kitapçığı</option>
+                </select>
+                <button type="button" id="btn-nt-copy-a-to-b" class="btn btn-sm">A'yı B'ye Kopyala</button>
+                <button type="button" id="btn-nt-clear-key" class="btn btn-sm">Temizle</button>
+              </div>
+            </div>
+            <div class="row" style="margin-bottom:8px;">
+              <input id="nt-key-paste" type="text" class="inp" placeholder="Hızlı yapıştır: Örn: ABCDABCD... (harfleri sırayla yazıp Uygula'ya basın)" style="flex:1; min-width:200px; min-height:38px;">
+              <button type="button" id="btn-nt-apply-paste" class="btn btn-sm btn-primary">Metni Uygula</button>
+            </div>
+            <div class="row" style="margin-bottom:8px; padding:8px; background:var(--card); border:1px dashed var(--border); border-radius:8px;">
+              <label for="nt-key-file" class="btn btn-sm btn-primary" style="margin:0;">📄 Görsel / PDF'den Anahtar Yükle</label>
+              <input id="nt-key-file" type="file" accept="image/*,application/pdf" class="hidden">
+              <span id="nt-key-file-status" class="muted" style="flex:1; min-width:160px;">Cevap anahtarı fotoğrafı veya PDF belgesi seçerek otomatik okutun.</span>
+            </div>
+            <div id="nt-key-grid" class="q-grid" style="max-height:240px;"></div>
+          </div>
+
+          <div class="row">
+            <button type="button" id="btn-save-new-test" class="btn btn-success">Kaydet ve Testi Oluştur</button>
+            <button type="button" id="btn-cancel-new-test" class="btn">Vazgeç</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Yapılmış Testler</div>
+          <span id="tests-count-pill" class="pill">0 Test</span>
+        </div>
+        <div id="tests-list"></div>
+      </div>
+    </section>
+
+    <!-- 2. ÖĞRENCİLER -->
+    <section id="view-students" class="hidden">
+      <div class="view-bar">
+        <button type="button" class="back-btn btn btn-sm" data-back="tests">← Geri</button>
+        <span class="pill pill-blue">Öğrenciler</span>
+      </div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:10px;">Öğrenci Ekle</div>
+        <div class="grid-3" style="margin-bottom:10px;">
+          <div>
+            <label class="lbl" for="stu-class-select">Sınıf / Şube</label>
+            <select id="stu-class-select" class="sel"></select>
+          </div>
+          <div>
+            <label class="lbl" for="stu-no">Öğrenci No</label>
+            <input id="stu-no" type="text" class="inp" placeholder="Örn: 14">
+          </div>
+          <div>
+            <label class="lbl" for="stu-name">Ad Soyad</label>
+            <input id="stu-name" type="text" class="inp" placeholder="Örn: Muhammed Emir Dereli">
+          </div>
+        </div>
+        <div class="row">
+          <button type="button" id="btn-add-student" class="btn btn-primary">+ Öğrenciyi Ekle</button>
+        </div>
+
+        <div class="subcard">
+          <label class="lbl" for="stu-bulk-text">Toplu Öğrenci Ekle (Seçili Sınıfa — Her satır: No Ad Soyad)</label>
+          <input id="stu-bulk-text" type="text" class="inp" placeholder="Örn: 2 Mustafa Efe Engin; 7 Egemen Bayrak" style="margin-bottom:8px;">
+          <button type="button" id="btn-add-students-bulk" class="btn btn-sm">Toplu Kaydet</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div id="students-list-title" class="card-title">Sınıf Öğrenci Listesi</div>
+          <span id="students-count-pill" class="pill">0 Öğrenci</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>Ad Soyad</th>
+                <th>Sınıf</th>
+                <th>İşlem</th>
+              </tr>
+            </thead>
+            <tbody id="students-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. SINIFLAR -->
+    <section id="view-classes" class="hidden">
+      <div class="view-bar">
+        <button type="button" class="back-btn btn btn-sm" data-back="tests">← Geri</button>
+        <span class="pill pill-blue">Sınıflar</span>
+      </div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:10px;">Yeni Sınıf / Şube Oluştur</div>
+        <div class="row">
+          <input id="new-class-name" type="text" class="inp" placeholder="Örn: 7/A veya 8/B" style="flex:1; min-width:180px;">
+          <button type="button" id="btn-add-class" class="btn btn-primary">+ Sınıf Ekle</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Oluşturulan Sınıflar</div>
+          <span id="classes-count-pill" class="pill">0 Sınıf</span>
+        </div>
+        <div id="classes-list"></div>
+      </div>
+    </section>
+
+    <!-- 4. OKULLAR -->
+    <section id="view-schools" class="hidden">
+      <div class="view-bar">
+        <button type="button" class="back-btn btn btn-sm" data-back="tests">← Geri</button>
+        <span class="pill pill-blue">Okullar</span>
+      </div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:10px;">Yeni Okul Ekle</div>
+        <div class="row">
+          <input id="new-school-name" type="text" class="inp" placeholder="Örn: İnecik Ortaokulu" style="flex:1; min-width:180px;">
+          <button type="button" id="btn-add-school" class="btn btn-primary">+ Okul Ekle</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Kayıtlı Okullar</div>
+          <span id="schools-count-pill" class="pill">0 Okul</span>
+        </div>
+        <div id="schools-list"></div>
+      </div>
+    </section>
+
+    <!-- 5. SINAV OKU -->
+    <section id="view-scan" class="hidden">
+      <div class="view-bar">
+        <button type="button" class="back-btn btn btn-sm" data-back="tests">← Geri</button>
+        <span class="pill pill-green">Sınav Oku</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Canlı Kamera &amp; Optik Form Okuma</div>
+            <div id="scan-exam-info" class="muted">Aktif test seçilmedi.</div>
+          </div>
+          <div class="row">
+            <button type="button" id="btn-cam-start" class="btn btn-sm btn-primary">📷 Canlı Kamera Aç</button>
+            <button type="button" id="btn-cam-stop" class="btn btn-sm btn-danger hidden">⏹ Kamerayı Durdur</button>
+            <label for="scan-file-input" class="btn btn-sm">🖼️ Fotoğraf Seç</label>
+            <input id="scan-file-input" type="file" accept="image/*" class="hidden">
+          </div>
+        </div>
+
+        <div id="cam-controls-bar" class="row hidden" style="margin-bottom:8px;">
+          <button type="button" id="btn-cam-snap" class="btn btn-sm btn-success">⚡ Şimdi Yakala ve Oku</button>
+          <label class="row" style="font-size:12px; font-weight:700; cursor:pointer;">
+            <input type="checkbox" id="chk-auto-scan" checked> Otomatik Algıla ve Oku (4 Köşe)
+          </label>
+          <span id="cam-status-pill" class="pill pill-blue">Kamera hazır</span>
+        </div>
+
+        <div id="scan-session-bar" class="row hidden" style="margin-bottom:8px;">
+          <span class="muted" style="font-weight:700;">Okunan Oturum:</span>
+          <select id="scan-session-sel" class="sel" style="width:auto; min-height:36px; padding:6px 10px;">
+            <option value="verbal">1. Oturum: Sözel Optik Formu</option>
+            <option value="numeric">2. Oturum: Sayısal Optik Formu</option>
+          </select>
+        </div>
+
+        <video id="scan-video" class="hidden" playsinline autoplay muted></video>
+        <canvas id="scan-canvas" class="omr-canvas" width="800" height="360"></canvas>
+
+        <div class="row" style="margin-top:8px; justify-content:space-between;">
+          <div class="row" style="flex:1; min-width:210px;">
+            <span class="muted" style="white-space:nowrap;">Karartma Eşiği:</span>
+            <input type="range" id="scan-threshold" min="20" max="80" value="42" style="flex:1;">
+            <span id="scan-thr-val" class="pill">%42</span>
+          </div>
+          <div class="row">
+            <button type="button" id="btn-save-as-key" class="btn btn-sm">🔑 Okunanı Anahtar Yap</button>
+            <button type="button" id="btn-reset-corners" class="btn btn-sm">🎯 6 Nokta Otomatik</button>
+            <button type="button" id="btn-sample-read" class="btn btn-sm">Örnek İşaretle</button>
+          </div>
+        </div>
+        <div class="muted" style="margin-top:4px;">İpucu: Kağıdı eğik tutarsanız görüntü üzerindeki 6 yeşil hizalama noktasını parmağınızla sürükleyip siyah karelere oturtabilirsiniz.</div>
+
+        <div class="grid-3" style="margin-top:12px;">
+          <div>
+            <label class="lbl" for="scan-student-select">Öğrenci Seç</label>
+            <select id="scan-student-select" class="sel"></select>
+          </div>
+          <div>
+            <label class="lbl" for="scan-booklet-select">Kitapçık</label>
+            <select id="scan-booklet-select" class="sel">
+              <option value="A">A Kitapçığı</option>
+              <option value="B">B Kitapçığı</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl">İşlem</label>
+            <button type="button" id="btn-save-scan-result" class="btn btn-success" style="width:100%;">Sonucu Kaydet</button>
+          </div>
+        </div>
+
+        <div class="subcard">
+          <div class="card-head" style="margin-bottom:8px;">
+            <span class="card-title" style="font-size:13px;">Okunan / Düzenlenebilir Cevaplar</span>
+            <button type="button" id="btn-clear-answers" class="btn btn-sm">Temizle</button>
+          </div>
+          <div id="scan-questions-grid" class="q-grid"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Okunan Sonuçlar</div>
+          <button type="button" id="btn-export-csv" class="btn btn-sm">📊 Excel (CSV) İndir</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>Öğrenci</th>
+                <th>Sözel Net</th>
+                <th>Sayısal Net</th>
+                <th>Toplam Net</th>
+                <th>Puan (100)</th>
+                <th>İşlem</th>
+              </tr>
+            </thead>
+            <tbody id="scan-results-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. OPTİK FORMLAR (SADE DÜZENLEYİCİ + ÖNİZLEME + SEÇ / VAZGEÇ) -->
+    <section id="view-forms" class="hidden">
+      <div class="view-bar">
+        <button type="button" class="back-btn btn btn-sm" data-back="tests">← Geri</button>
+        <span class="pill pill-blue">Optik Formlar</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Optik Form Oluştur ve Önizle</div>
+            <div class="muted">Soru sayıları, sözel/sayısal düzeni ve şık sayısını seçip önizlemeyi inceleyebilirsin.</div>
+          </div>
+          <span id="form-total-pill" class="pill pill-green">Toplam: 40 Soru</span>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:12px;">
+          <div>
+            <label class="lbl" for="form-title-inp">Form Adı</label>
+            <input id="form-title-inp" type="text" class="inp" placeholder="Örn: Deneme Optik Formu">
+          </div>
+          <div>
+            <label class="lbl" for="form-layout-sel">Sayısal / Sözel Düzeni</label>
+            <select id="form-layout-sel" class="sel">
+              <option value="split">Sözel ve Sayısal Ayrı</option>
+              <option value="single">Tek Blok (Sayısal/Sözel Birleşik)</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl" for="form-options-sel">Şık Sayısı (Seçenek)</label>
+            <select id="form-options-sel" class="sel">
+              <option value="3">3 Şıklı (A, B, C)</option>
+              <option value="4" selected>4 Şıklı (A, B, C, D)</option>
+              <option value="5">5 Şıklı (A, B, C, D, E)</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl" for="form-per-a4-sel">A4 Tasarruf (Sayfa Başına Form)</label>
+            <select id="form-per-a4-sel" class="sel">
+              <option value="1" selected>1 Form / A4 (Tam Sayfa)</option>
+              <option value="2">2 Form / A4 (Yarım Sayfa Tasarruf)</option>
+              <option value="4">4 Form / A4 (Çeyrek Sayfa Tasarruf)</option>
+              <option value="8">8 Form / A4 (Mini Kart Tasarruf)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:12px;">
+          <!-- SÖZEL DERSLER -->
+          <div class="section-box">
+            <div class="section-box-head">
+              <span>Sözel Dersler</span>
+              <span id="verbal-count-pill" class="pill pill-blue">20 Soru</span>
+            </div>
+            <div class="subject-row">
+              <span style="font-weight:700;">Türkçe</span>
+              <input id="fq-TR" type="number" min="0" max="60" value="10" class="inp form-q-inp" style="padding:7px 8px; min-height:36px;">
+            </div>
+            <div class="subject-row">
+              <span style="font-weight:700;">İnkılap Tarihi</span>
+              <input id="fq-INK" type="number" min="0" max="60" value="5" class="inp form-q-inp" style="padding:7px 8px; min-height:36px;">
+            </div>
+            <div class="subject-row">
+              <span style="font-weight:700;">Din Kültürü</span>
+              <input id="fq-DIN" type="number" min="0" max="60" value="5" class="inp form-q-inp" style="padding:7px 8px; min-height:36px;">
+            </div>
+            <div class="subject-row">
+              <span style="font-weight:700;">İngilizce</span>
+              <input id="fq-ING" type="number" min="0" max="60" value="0" class="inp form-q-inp" style="padding:7px 8px; min-height:36px;">
+            </div>
+          </div>
+
+          <!-- SAYISAL DERSLER -->
+          <div class="section-box">
+            <div class="section-box-head">
+              <span>Sayısal Dersler</span>
+              <span id="numeric-count-pill" class="pill pill-green">20 Soru</span>
+            </div>
+            <div class="subject-row">
+              <span style="font-weight:700;">Matematik</span>
+              <input id="fq-MAT" type="number" min="0" max="60" value="10" class="inp form-q-inp" style="padding:7px 8px; min-height:36px;">
+            </div>
+            <div class="subject-row">
+              <span style="font-weight:700;">Fen Bilimleri</span>
+              <input id="fq-FEN" type="number" min="0" max="60" value="10" class="inp form-q-inp" style="padding:7px 8px; min-height:36px;">
+            </div>
+            <div class="muted" style="margin-top:14px;">
+              Soru sayısını <b>0</b> girdiğiniz ders formda gösterilmez. Düzeni <b>Sözel ve Sayısal Ayrı</b> veya <b>Tek Blok</b> seçebilirsin.
+            </div>
+          </div>
+        </div>
+
+        <div class="row" style="margin-bottom:12px;">
+          <button type="button" id="btn-toggle-preview" class="btn btn-primary">Önizleme Yap</button>
+          <button type="button" id="btn-cancel-form-edit" class="btn">Vazgeç</button>
+        </div>
+        <!-- ÖNİZLEME KUTUSU (YAZDIR / İNDİR / SEÇ / VAZGEÇ) -->
+        <div id="form-preview-box" class="subcard hidden">
+          <div class="card-head" style="margin-bottom:8px;">
+            <div>
+              <div class="card-title" style="font-size:14px;">Optik Form Önizleme (A4)</div>
+              <div id="preview-summary-text" class="muted"></div>
+            </div>
+            <div class="row">
+              <button type="button" id="btn-print-form" class="btn btn-sm btn-primary">🖨️ Yazdır</button>
+              <button type="button" id="btn-download-form" class="btn btn-sm">⬇️ İndir</button>
+              <button type="button" id="btn-confirm-form-use" class="btn btn-sm btn-success">Seç</button>
+              <button type="button" id="btn-cancel-form-preview" class="btn btn-sm">Vazgeç</button>
+            </div>
+          </div>
+          <div id="form-preview-sheet" class="form-sheet-preview"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:8px;">Kayıtlı Optik Formlar</div>
+        <div id="saved-forms-list"></div>
+      </div>
+    </section>
+
+    <!-- 7. AYARLAR -->
+    <section id="view-settings" class="hidden">
+      <div class="view-bar">
+        <button type="button" class="back-btn btn btn-sm" data-back="tests">← Geri</button>
+        <span class="pill pill-blue">Ayarlar &amp; Cevap Anahtarı</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Aktif Test Cevap Anahtarı</div>
+            <div id="key-editor-subtitle" class="muted">Seçili testin A veya B kitapçığı cevap anahtarını düzenleyin.</div>
+          </div>
+          <div class="row">
+            <select id="key-booklet-sel" class="sel" style="width:auto; min-height:36px; padding:6px 10px;">
+              <option value="A">A Kitapçığı</option>
+              <option value="B">B Kitapçığı</option>
+            </select>
+            <button type="button" id="btn-save-key-editor" class="btn btn-sm btn-success">Anahtarı Kaydet</button>
+          </div>
+        </div>
+        <div id="key-editor-grid" class="q-grid"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:10px;">Puanlama ve Okuma Ayarları</div>
+        <div class="grid-2">
+          <div>
+            <label class="lbl" for="set-wrong-rule">Kaç Yanlış 1 Doğruyu Götürür?</label>
+            <select id="set-wrong-rule" class="sel">
+              <option value="3">3 Yanlış = 1 Doğru</option>
+              <option value="4">4 Yanlış = 1 Doğru</option>
+              <option value="0">Yanlış Doğruyu Götürmez</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl" for="set-auto-next">Okuma Sonrası Davranış</label>
+            <select id="set-auto-next" class="sel">
+              <option value="1">Sonucu kaydettikten sonra sıradaki öğrenciye geç</option>
+              <option value="0">Aynı öğrencide kal</option>
+            </select>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px;">
+          <button type="button" id="btn-save-settings" class="btn btn-primary">Ayarları Kaydet</button>
+          <button type="button" id="btn-backup-json" class="btn">💾 Yedek İndir (JSON)</button>
+          <button type="button" id="btn-reset-demo" class="btn btn-danger">Verileri Sıfırla</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    (function() {
+      'use strict';
+
+      var STORAGE_KEY = 'optik_form_sinav_sistemi_v2';
+      var cameraStream = null;
+      var cameraAnimId = null;
+      var lastLoadedImage = null;
+      var autoLockCooldown = 0;
+      var manualAnchors = null; // [TL, TR, ML, MR, BL, BR]
+      var draggingAnchorIdx = -1;
+
+      var SUBJECT_DEFS = [
+        { code: 'TR', name: 'Türkçe', group: 'verbal' },
+        { code: 'INK', name: 'İnkılap Tarihi', group: 'verbal' },
+        { code: 'DIN', name: 'Din Kültürü', group: 'verbal' },
+        { code: 'ING', name: 'İngilizce', group: 'verbal' },
+        { code: 'MAT', name: 'Matematik', group: 'numeric' },
+        { code: 'FEN', name: 'Fen Bilimleri', group: 'numeric' }
+      ];
+
+      function getOptionLetters(count) {
+        var n = Math.max(3, Math.min(5, parseInt(count, 10) || 4));
+        return ['A', 'B', 'C', 'D', 'E'].slice(0, n);
+      }
+
+      function buildSubjectsFromCounts(countsMap) {
+        var list = [];
+        SUBJECT_DEFS.forEach(function(def) {
+          var q = Math.max(0, Math.min(60, parseInt(countsMap[def.code], 10) || 0));
+          if (q > 0) {
+            list.push({
+              code: def.code,
+              name: def.name,
+              group: def.group,
+              count: q
+            });
+          }
+        });
+        return list;
+      }
+
+      function createDefaultState() {
+        var form40Subs = buildSubjectsFromCounts({ TR: 10, INK: 5, DIN: 5, ING: 0, MAT: 10, FEN: 10 });
+        var form90Subs = buildSubjectsFromCounts({ TR: 20, INK: 10, DIN: 10, ING: 10, MAT: 20, FEN: 20 });
+
+        var s1 = { id: 'sch_1', name: 'İnecik Ortaokulu' };
+        var c1 = { id: 'cls_1', schoolId: 'sch_1', name: '8/A' };
+        var st1 = { id: 'stu_1', schoolId: 'sch_1', classId: 'cls_1', no: '14', name: 'Muhammed Emir Dereli' };
+
+        var f1 = {
+          id: 'frm_90',
+          name: '90 Soruluk LGS Formu (Sözel & Sayısal)',
+          layout: 'split',
+          optionCount: 4,
+          perA4: 1,
+          subjects: form90Subs
+        };
+        var f2 = {
+          id: 'frm_40',
+          name: '40 Soruluk Form (Sözel & Sayısal)',
+          layout: 'split',
+          optionCount: 4,
+          perA4: 1,
+          subjects: form40Subs
+        };
+        var f3 = {
+          id: 'frm_20_mini',
+          name: '20 Soruluk Mini Form (A4 4\'lü/8\'li)',
+          layout: 'single',
+          optionCount: 4,
+          perA4: 4,
+          subjects: buildSubjectsFromCounts({ TR: 10, MAT: 10 })
+        };
+
+        var totalQ = form90Subs.reduce(function(acc, s) { return acc + s.count; }, 0);
+        var keyA = [];
+        for (var i = 0; i < totalQ; i++) keyA.push(['A', 'B', 'C', 'D'][i % 4]);
+
+        var t1 = {
+          id: 'tst_1',
+          schoolId: 'sch_1',
+          classId: 'cls_1',
+          formId: 'frm_90',
+          name: '8. Sınıf LGS Deneme - 1 (90 Soru)',
+          keys: { A: keyA, B: keyA.slice() }
+        };
+
+        return {
+          currentView: 'tests',
+          history: [],
+          activeSchoolId: 'sch_1',
+          activeClassId: 'cls_1',
+          activeExamId: 'tst_1',
+          settings: {
+            wrongRule: 3
+          },
+          schools: [s1],
+          classes: [c1],
+          students: [st1],
+          forms: [f1, f2, f3],
+          tests: [t1],
+          results: []
+        };
+      }
+
+      var state = loadState();
+      var currentScanAnswers = [];
+      var previewOpen = false;
+      var toastTimer = null;
+      var draftTestKeys = { A: [], B: [] };
+
+      function loadState() {
+        try {
+          var raw = window.localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.schools)) {
+              return parsed;
+            }
+          }
+        } catch (err) {
+          // Depolama erişilemezse varsayılan duruma düş
+        }
+        return createDefaultState();
+      }
+
+      function saveState() {
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (err) {
+          // Depolama kapalıysa sessizce geç
+        }
+      }
+
+      function showToast(msg) {
+        var el = document.getElementById('toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function() {
+          el.classList.add('hidden');
+        }, 2300);
+      }
+
+      function esc(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function getSchoolById(id) {
+        return state.schools.find(function(s) { return s.id === id; }) || null;
+      }
+
+      function getClassById(id) {
+        return state.classes.find(function(c) { return c.id === id; }) || null;
+      }
+
+      function getFormById(id) {
+        return state.forms.find(function(f) { return f.id === id; }) || state.forms[0] || null;
+      }
+
+      function getTestById(id) {
+        return state.tests.find(function(t) { return t.id === id; }) || null;
+      }
+
+      function getClassesForSchool(schoolId) {
+        return state.classes.filter(function(c) { return c.schoolId === schoolId; });
+      }
+
+      function getTestsForContext(schoolId, classId) {
+        return state.tests.filter(function(t) {
+          if (schoolId && t.schoolId !== schoolId) return false;
+          if (classId && t.classId !== classId) return false;
+          return true;
+        });
+      }
+
+      function ensureValidSelection() {
+        if (!state.schools.length) {
+          state.schools.push({ id: 'sch_' + Date.now(), name: 'Varsayılan Okul' });
+        }
+        if (!getSchoolById(state.activeSchoolId)) {
+          state.activeSchoolId = state.schools[0].id;
+        }
+        var schoolClasses = getClassesForSchool(state.activeSchoolId);
+        if (!schoolClasses.length) {
+          state.activeClassId = '';
+        } else if (!getClassById(state.activeClassId) || getClassById(state.activeClassId).schoolId !== state.activeSchoolId) {
+          state.activeClassId = schoolClasses[0].id;
+        }
+
+        var ctxTests = getTestsForContext(state.activeSchoolId, state.activeClassId);
+        if (!ctxTests.length) {
+          state.activeExamId = '';
+        } else if (!ctxTests.some(function(t) { return t.id === state.activeExamId; })) {
+          state.activeExamId = ctxTests[0].id;
+        }
+      }
+
+      // Menü aç / kapat
+      function openDrawer() {
+        document.getElementById('side-drawer').classList.remove('hidden');
+        document.getElementById('drawer-backdrop').classList.remove('hidden');
+      }
+
+      function closeDrawer() {
+        document.getElementById('side-drawer').classList.add('hidden');
+        document.getElementById('drawer-backdrop').classList.add('hidden');
+      }
+
+      function goBack() {
+        if (state.history.length > 0) {
+          var prev = state.history.pop();
+          navigateTo(prev, false);
+        } else {
+          navigateTo('tests', false);
+        }
+      }
+
+      function navigateTo(viewName, recordHistory) {
+        if (recordHistory !== false && state.currentView && state.currentView !== viewName) {
+          state.history.push(state.currentView);
+        }
+        if (viewName !== 'scan') {
+          stopLiveCamera();
+        }
+        state.currentView = viewName;
+        closeDrawer();
+
+        var views = ['tests', 'students', 'classes', 'schools', 'scan', 'forms', 'settings'];
+        views.forEach(function(v) {
+          var sec = document.getElementById('view-' + v);
+          if (sec) sec.classList.toggle('hidden', v !== viewName);
+        });
+
+        document.querySelectorAll('.nav-item').forEach(function(btn) {
+          btn.classList.toggle('active', btn.getAttribute('data-nav') === viewName);
+        });
+
+        saveState();
+        renderAll();
+      }
+
+      // Net ve 100'lük puan hesaplama
+      function evaluateExamAnswers(form, answers, keyArr) {
+        var subjects = (form && form.subjects) || [];
+        var cursor = 0;
+        var verbalNet = 0;
+        var numericNet = 0;
+        var totalNet = 0;
+        var totalQ = 0;
+        var wrongDiv = Number(state.settings.wrongRule) || 0;
+
+        subjects.forEach(function(sub) {
+          var c = 0, w = 0;
+          totalQ += sub.count;
+          for (var i = 0; i < sub.count; i++) {
+            var ans = answers[cursor + i] || '';
+            var right = (keyArr && keyArr[cursor + i]) || '';
+            if (ans && right) {
+              if (ans === right) c++;
+              else w++;
+            }
+          }
+          var net = c - (wrongDiv > 0 ? w / wrongDiv : 0);
+          if (net < 0) net = 0;
+          totalNet += net;
+          if (sub.group === 'verbal') verbalNet += net;
+          else numericNet += net;
+          cursor += sub.count;
+        });
+
+        var score100 = totalQ > 0 ? (totalNet / totalQ) * 100 : 0;
+
+        return {
+          verbalNet: Number(verbalNet.toFixed(2)),
+          numericNet: Number(numericNet.toFixed(2)),
+          totalNet: Number(totalNet.toFixed(2)),
+          score100: Number(score100.toFixed(1))
+        };
+      }
+
+      // Üst çubuk render
+      function renderTopBar() {
+        ensureValidSelection();
+        var school = getSchoolById(state.activeSchoolId);
+        var cls = getClassById(state.activeClassId);
+        var test = getTestById(state.activeExamId);
+
+        document.getElementById('top-context-sub').textContent =
+          (school ? school.name : '-') + ' • ' +
+          (cls ? cls.name : 'Sınıf Yok') + ' • ' +
+          (test ? test.name : 'Test Yok');
+
+        var clsSel = document.getElementById('top-class-select');
+        var schoolClasses = getClassesForSchool(state.activeSchoolId);
+        clsSel.innerHTML = schoolClasses.length
+          ? schoolClasses.map(function(c) {
+              return '<option value="' + esc(c.id) + '"' + (c.id === state.activeClassId ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+            }).join('')
+          : '<option value="">Sınıf Yok</option>';
+
+        var exSel = document.getElementById('top-exam-select');
+        var ctxTests = getTestsForContext(state.activeSchoolId, state.activeClassId);
+        exSel.innerHTML = ctxTests.length
+          ? ctxTests.map(function(t) {
+              return '<option value="' + esc(t.id) + '"' + (t.id === state.activeExamId ? ' selected' : '') + '>' + esc(t.name) + '</option>';
+            }).join('')
+          : '<option value="">Test Yok</option>';
+      }
+
+      // Testler render
+      function renderTestsView() {
+        var formSel = document.getElementById('new-test-form');
+        formSel.innerHTML = state.forms.map(function(f) {
+          var qSum = (f.subjects || []).reduce(function(a, b) { return a + b.count; }, 0);
+          var optCnt = f.optionCount || 4;
+          return '<option value="' + esc(f.id) + '">' + esc(f.name) + ' (' + qSum + ' Soru, ' + optCnt + ' Şık)</option>';
+        }).join('');
+
+        var activeTest = getTestById(state.activeExamId);
+        document.getElementById('active-test-badge').textContent =
+          'Aktif Test: ' + (activeTest ? activeTest.name : 'Yok');
+
+        var list = getTestsForContext(state.activeSchoolId, state.activeClassId);
+        document.getElementById('tests-count-pill').textContent = list.length + ' Test';
+
+        var listEl = document.getElementById('tests-list');
+        if (!list.length) {
+          listEl.innerHTML = '<div class="muted">Bu sınıf için henüz test yok. "+ Test Oluştur" ile ekleyebilirsin.</div>';
+          return;
+        }
+
+        listEl.innerHTML = list.map(function(t) {
+          var isAct = activeTest && t.id === activeTest.id;
+          var frm = getFormById(t.formId);
+          var qCnt = (frm && frm.subjects ? frm.subjects : []).reduce(function(a, b) { return a + b.count; }, 0);
+          return (
+            '<div class="test-item' + (isAct ? ' active' : '') + '">' +
+              '<div>' +
+                '<div class="test-title">' + esc(t.name) + '</div>' +
+                '<div class="muted">' + qCnt + ' Soru • Form: ' + esc(frm ? frm.name : '-') + '</div>' +
+              '</div>' +
+              '<div class="row">' +
+                '<button type="button" class="btn btn-sm" data-act="select-test" data-id="' + esc(t.id) + '">' + (isAct ? 'Seçili' : 'Seç') + '</button>' +
+                '<button type="button" class="btn btn-sm" data-act="edit-test-key" data-id="' + esc(t.id) + '">🔑 Anahtar</button>' +
+                '<button type="button" class="btn btn-sm btn-primary" data-act="open-scan-test" data-id="' + esc(t.id) + '">Oku</button>' +
+                '<button type="button" class="btn btn-sm btn-danger" data-act="del-test" data-id="' + esc(t.id) + '">Sil</button>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+      }
+
+      // Yeni test oluşturma formu ve cevap anahtarı önizlemesi
+      function getDraftTestSpec() {
+        var preset = document.getElementById('new-test-preset').value || 'lgs90';
+        var formWrap = document.getElementById('new-test-form-wrap');
+        var customBox = document.getElementById('new-test-custom-box');
+
+        formWrap.classList.toggle('hidden', preset !== 'saved');
+        customBox.classList.toggle('hidden', preset !== 'custom');
+
+        if (preset === 'lgs90') {
+          var lgsSubs = buildSubjectsFromCounts({ TR: 20, INK: 10, DIN: 10, ING: 10, MAT: 20, FEN: 20 });
+          return {
+            preset: 'lgs90',
+            name: 'LGS Hazır Format (90 Soru)',
+            layout: 'split',
+            optionCount: 4,
+            subjects: lgsSubs,
+            totalQ: 90
+          };
+        } else if (preset === 'saved') {
+          var selForm = getFormById(document.getElementById('new-test-form').value);
+          var subs = selForm && selForm.subjects ? selForm.subjects : [];
+          var tq = subs.reduce(function(a, b) { return a + b.count; }, 0);
+          return {
+            preset: 'saved',
+            formId: selForm ? selForm.id : '',
+            name: selForm ? selForm.name : 'Optik Form',
+            layout: selForm ? selForm.layout : 'split',
+            optionCount: selForm ? (selForm.optionCount || 4) : 4,
+            subjects: subs,
+            totalQ: tq
+          };
+        } else {
+          var counts = {};
+          SUBJECT_DEFS.forEach(function(def) {
+            var el = document.getElementById('ntq-' + def.code);
+            counts[def.code] = el ? (parseInt(el.value, 10) || 0) : 0;
+          });
+          var cSubs = buildSubjectsFromCounts(counts);
+          var ctq = cSubs.reduce(function(a, b) { return a + b.count; }, 0);
+          var pill = document.getElementById('nt-total-pill');
+          if (pill) pill.textContent = 'Toplam: ' + ctq + ' Soru';
+          return {
+            preset: 'custom',
+            name: 'Özel Test Formu (' + ctq + ' Soru)',
+            layout: document.getElementById('nt-layout').value || 'split',
+            optionCount: parseInt(document.getElementById('nt-options').value, 10) || 4,
+            subjects: cSubs,
+            totalQ: ctq
+          };
+        }
+      }
+
+      function renderNewTestKeyEditor() {
+        var spec = getDraftTestSpec();
+        var bk = document.getElementById('nt-key-booklet').value || 'A';
+        var letters = getOptionLetters(spec.optionCount);
+
+        while (draftTestKeys.A.length < spec.totalQ) draftTestKeys.A.push('');
+        while (draftTestKeys.B.length < spec.totalQ) draftTestKeys.B.push('');
+        draftTestKeys.A.length = spec.totalQ;
+        draftTestKeys.B.length = spec.totalQ;
+
+        var arr = draftTestKeys[bk];
+        var filled = arr.filter(Boolean).length;
+        document.getElementById('nt-key-info').textContent =
+          spec.totalQ + ' Soru • ' + letters.length + ' Şık • ' + bk + ' Kitapçığı (' + filled + '/' + spec.totalQ + ' işaretli)';
+
+        var grid = document.getElementById('nt-key-grid');
+        if (!spec.totalQ) {
+          grid.innerHTML = '<div class="muted">En az 1 soru seçin.</div>';
+          return;
+        }
+
+        var items = [];
+        var qNum = 1;
+        spec.subjects.forEach(function(sub) {
+          for (var i = 0; i < sub.count; i++) {
+            var idx = qNum - 1;
+            var cur = arr[idx] || '';
+            var btns = letters.map(function(ch) {
+              return '<button type="button" class="opt-btn' + (cur === ch ? ' picked' : '') + '" data-ntkq="' + idx + '" data-opt="' + ch + '">' + ch + '</button>';
+            }).join('');
+            items.push(
+              '<div class="q-cell">' +
+                '<span style="font-size:12px; font-weight:700;">' + (i + 1) + '. <span class="muted">' + esc(sub.code) + '</span></span>' +
+                '<div class="opt-group">' + btns + '</div>' +
+              '</div>'
+            );
+            qNum++;
+          }
+        });
+        grid.innerHTML = items.join('');
+      }
+
+      // Öğrenciler render (sadece kullanıcının oluşturduğu sınıflar)
+      function renderStudentsView() {
+        var schoolClasses = getClassesForSchool(state.activeSchoolId);
+        var stuClsSel = document.getElementById('stu-class-select');
+
+        if (!schoolClasses.length) {
+          stuClsSel.innerHTML = '<option value="">Önce Sınıf Oluşturun</option>';
+          document.getElementById('students-list-title').textContent = 'Sınıf Öğrenci Listesi';
+          document.getElementById('students-count-pill').textContent = '0 Öğrenci';
+          document.getElementById('students-tbody').innerHTML =
+            '<tr><td colspan="4" class="muted">Henüz sınıf oluşturulmadı. Önce Sınıflar menüsünden sınıf oluşturun.</td></tr>';
+          return;
+        }
+
+        if (!schoolClasses.some(function(c) { return c.id === state.activeClassId; })) {
+          state.activeClassId = schoolClasses[0].id;
+        }
+
+        stuClsSel.innerHTML = schoolClasses.map(function(c) {
+          return '<option value="' + esc(c.id) + '"' + (c.id === state.activeClassId ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+        }).join('');
+
+        var selectedClass = getClassById(stuClsSel.value) || schoolClasses[0];
+        var list = state.students.filter(function(st) {
+          return st.schoolId === state.activeSchoolId && st.classId === selectedClass.id;
+        });
+
+        document.getElementById('students-list-title').textContent = selectedClass.name + ' Öğrenci Listesi';
+        document.getElementById('students-count-pill').textContent = list.length + ' Öğrenci';
+
+        var tbody = document.getElementById('students-tbody');
+        if (!list.length) {
+          tbody.innerHTML = '<tr><td colspan="4" class="muted">Bu sınıfta henüz öğrenci yok.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = list.map(function(st) {
+          return (
+            '<tr>' +
+              '<td>' + esc(st.no) + '</td>' +
+              '<td>' + esc(st.name) + '</td>' +
+              '<td>' + esc(selectedClass.name) + '</td>' +
+              '<td><button type="button" class="btn btn-sm btn-danger" data-act="del-student" data-id="' + esc(st.id) + '">Sil</button></td>' +
+            '</tr>'
+          );
+        }).join('');
+      }
+
+      // Sınıflar render
+      function renderClassesView() {
+        var list = getClassesForSchool(state.activeSchoolId);
+        document.getElementById('classes-count-pill').textContent = list.length + ' Sınıf';
+        var el = document.getElementById('classes-list');
+        if (!list.length) {
+          el.innerHTML = '<div class="muted">Henüz sınıf oluşturulmadı.</div>';
+          return;
+        }
+        el.innerHTML = list.map(function(c) {
+          var isAct = c.id === state.activeClassId;
+          var stuCnt = state.students.filter(function(s) { return s.classId === c.id; }).length;
+          return (
+            '<div class="test-item' + (isAct ? ' active' : '') + '">' +
+              '<div>' +
+                '<div class="test-title">' + esc(c.name) + '</div>' +
+                '<div class="muted">' + stuCnt + ' öğrenci</div>' +
+              '</div>' +
+              '<div class="row">' +
+                '<button type="button" class="btn btn-sm" data-act="select-class" data-id="' + esc(c.id) + '">' + (isAct ? 'Aktif' : 'Seç') + '</button>' +
+                '<button type="button" class="btn btn-sm btn-danger" data-act="del-class" data-id="' + esc(c.id) + '">Sil</button>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+      }
+
+      // Okullar render
+      function renderSchoolsView() {
+        document.getElementById('schools-count-pill').textContent = state.schools.length + ' Okul';
+        var el = document.getElementById('schools-list');
+        el.innerHTML = state.schools.map(function(s) {
+          var isAct = s.id === state.activeSchoolId;
+          return (
+            '<div class="test-item' + (isAct ? ' active' : '') + '">' +
+              '<div class="test-title">' + esc(s.name) + '</div>' +
+              '<div class="row">' +
+                '<button type="button" class="btn btn-sm" data-act="select-school" data-id="' + esc(s.id) + '">' + (isAct ? 'Aktif' : 'Seç') + '</button>' +
+                '<button type="button" class="btn btn-sm btn-danger" data-act="del-school" data-id="' + esc(s.id) + '">Sil</button>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+      }
+
+      // Optik Form Düzenleyici ve Önizleme
+      function readFormDraft() {
+        var counts = {};
+        SUBJECT_DEFS.forEach(function(def) {
+          var qEl = document.getElementById('fq-' + def.code);
+          counts[def.code] = qEl ? (parseInt(qEl.value, 10) || 0) : 0;
+        });
+        var subjects = buildSubjectsFromCounts(counts);
+        var verbalTotal = subjects.filter(function(s) { return s.group === 'verbal'; }).reduce(function(a, b) { return a + b.count; }, 0);
+        var numericTotal = subjects.filter(function(s) { return s.group === 'numeric'; }).reduce(function(a, b) { return a + b.count; }, 0);
+        var total = verbalTotal + numericTotal;
+        var optionCount = parseInt(document.getElementById('form-options-sel').value, 10) || 4;
+        var layout = document.getElementById('form-layout-sel').value || 'split';
+        var perA4 = parseInt(document.getElementById('form-per-a4-sel').value, 10) || 1;
+        var titleVal = document.getElementById('form-title-inp').value.trim();
+        var name = titleVal || ('Özel Form (' + total + ' Soru)');
+
+        return {
+          name: name,
+          layout: layout,
+          optionCount: optionCount,
+          perA4: perA4,
+          subjects: subjects,
+          verbalTotal: verbalTotal,
+          numericTotal: numericTotal,
+          total: total
+        };
+      }
+
+      function updateFormCountsOnly() {
+        var draft = readFormDraft();
+        document.getElementById('verbal-count-pill').textContent = draft.verbalTotal + ' Soru';
+        document.getElementById('numeric-count-pill').textContent = draft.numericTotal + ' Soru';
+        document.getElementById('form-total-pill').textContent = 'Toplam: ' + draft.total + ' Soru';
+        if (previewOpen) {
+          document.getElementById('form-preview-box').classList.remove('hidden');
+          renderFormPreviewSheet(draft);
+        }
+      }
+
+      function renderSubjectBubbles(sub, startQNo, letters) {
+        var maxRowsPerCol = 25;
+        var chunks = [];
+        for (var offset = 0; offset < sub.count; offset += maxRowsPerCol) {
+          var sliceLen = Math.min(maxRowsPerCol, sub.count - offset);
+          var titleLabel = sub.count > maxRowsPerCol
+            ? sub.name + ' (' + (startQNo + offset) + '-' + (startQNo + offset + sliceLen - 1) + ')'
+            : sub.name + ' (' + sub.count + 'S)';
+          var html = '<div class="sheet-sub-col"><div class="sheet-sub-title">' + esc(titleLabel) + '</div>';
+          for (var i = 0; i < sliceLen; i++) {
+            var qNo = startQNo + offset + i;
+            var bubbles = letters.map(function(ch) {
+              return '<span class="bubble">' + ch + '</span>';
+            }).join('');
+            html +=
+              '<div class="bubble-line">' +
+                '<span class="bubble-qno">' + qNo + '.</span>' +
+                '<span class="bubble-row">' + bubbles + '</span>' +
+              '</div>';
+          }
+          html += '</div>';
+          chunks.push(html);
+        }
+        return chunks.join('');
+      }
+
+      function renderFormPreviewSheet(draft) {
+        var letters = getOptionLetters(draft.optionCount);
+        var layoutLabel = draft.layout === 'split' ? 'Sözel ve Sayısal Ayrı Optik Formlar' : 'Tek Optik Form';
+        var perA4 = draft.perA4 || 1;
+        document.getElementById('preview-summary-text').textContent =
+          draft.total + ' Soru • ' + letters.length + ' Şık • ' + layoutLabel + ' • A4 Başına ' + perA4 + ' Form';
+
+        var sheetEl = document.getElementById('form-preview-sheet');
+        if (!draft.subjects.length) {
+          sheetEl.innerHTML = '<div style="color:#475569; font-size:12px;">Önizleme için en az 1 dersin soru sayısını 1 veya üzeri girin.</div>';
+          return;
+        }
+
+        function buildStandaloneSheetHtml(sheetTitle, subHeader, subList) {
+          var colsHtml = '';
+          subList.forEach(function(sub) {
+            colsHtml += renderSubjectBubbles(sub, 1, letters);
+          });
+          return (
+            '<div style="border:1.5px solid #0f172a; padding:6px; border-radius:4px; position:relative; background:#ffffff;">' +
+              '<div class="sheet-header">' +
+                '<span class="sheet-title">' + esc(sheetTitle) + '</span>' +
+                '<span class="sheet-meta">' + esc(subHeader) + ' • ' + letters.length + ' Şık • 6 Kare Hizalı</span>' +
+              '</div>' +
+              '<div class="sheet-student-info">' +
+                '<div class="sheet-info-field"><span>Öğrenci No:</span><span class="sheet-info-line"></span></div>' +
+                '<div class="sheet-info-field"><span>Öğrenci Ad Soyad:</span><span class="sheet-info-line"></span></div>' +
+                '<div class="sheet-info-field"><span>Sınıf:</span><span class="sheet-info-line"></span></div>' +
+              '</div>' +
+              '<div class="sheet-group-box">' +
+                '<div class="sheet-cols">' + colsHtml + '</div>' +
+              '</div>' +
+            '</div>'
+          );
+        }
+
+        var unitSheets = [];
+        if (draft.layout === 'split') {
+          var verbalSubs = draft.subjects.filter(function(s) { return s.group === 'verbal'; });
+          var numericSubs = draft.subjects.filter(function(s) { return s.group === 'numeric'; });
+          if (verbalSubs.length) {
+            unitSheets.push(buildStandaloneSheetHtml(draft.name + ' — SÖZEL OTURUM', 'Sözel (' + draft.verbalTotal + ' Soru)', verbalSubs));
+          }
+          if (numericSubs.length) {
+            unitSheets.push(buildStandaloneSheetHtml(draft.name + ' — SAYISAL OTURUM', 'Sayısal (' + draft.numericTotal + ' Soru)', numericSubs));
+          }
+        } else {
+          unitSheets.push(buildStandaloneSheetHtml(draft.name, 'Toplam ' + draft.total + ' Soru', draft.subjects));
+        }
+
+        var renderedBlocks = [];
+        unitSheets.forEach(function(sheetHtml) {
+          if (perA4 === 1) {
+            renderedBlocks.push(sheetHtml);
+          } else {
+            var cols = perA4 === 2 ? 1 : 2;
+            var gridItems = [];
+            for (var copyIdx = 0; copyIdx < perA4; copyIdx++) {
+              gridItems.push('<div style="border:1px dashed #64748b; padding:4px;">' + sheetHtml + '</div>');
+            }
+            renderedBlocks.push('<div style="display:grid; grid-template-columns:repeat(' + cols + ', minmax(0, 1fr)); gap:6px;">' + gridItems.join('') + '</div>');
+          }
+        });
+
+        var topNote = draft.layout === 'split'
+          ? '<div style="font-size:11px; font-weight:700; color:#1e293b; margin-bottom:6px; padding:4px 8px; background:#e2e8f0; border-radius:4px;">Sözel ve Sayısal Ayrı Modu: Her oturum bağımsız optik form olarak hazırlanır (' + unitSheets.length + ' ayrı form).</div>'
+          : (perA4 > 1 ? '<div style="font-size:11px; font-weight:700; color:#1e293b; margin-bottom:6px; padding:4px 8px; background:#e2e8f0; border-radius:4px;">A4 Kağıt Tasarruf Modu: Sayfa başına ' + perA4 + ' adet kesilebilir form.</div>' : '');
+
+        sheetEl.innerHTML = topNote + renderedBlocks.join('<div style="border-top:2px dashed #0f172a; margin:10px 0; text-align:center; font-size:10px; font-weight:800; color:#475569; padding-top:3px;">✂️ AYRI OPTİK FORM SAYFA / KESİM SINIRI</div>');
+      }
+
+      // Android APK / WebView ve masaüstü uyumlu dosya indirme yardımcısı
+      function triggerCrossPlatformDownload(blob, fileName, mimeType) {
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        a.rel = 'noopener';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        // Android WebView içinde a.download kısıtlıysa yeni pencerede açma yedeği
+        var isAndroidWebView = /Android/i.test(navigator.userAgent || '') && /wv|Version\/\d/i.test(navigator.userAgent || '');
+        if (isAndroidWebView) {
+          try { window.open(url, '_blank'); } catch (e) {}
+        }
+        setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
+      }
+
+      // Tek A4 sayfasına 1, 2, 4 veya 8 adet (6 hizalama kareli) form sığdıran PDF üretici
+      function downloadSinglePageA4Pdf(draft) {
+        var letters = getOptionLetters(draft.optionCount);
+        var perA4 = Math.max(1, parseInt(draft.perA4, 10) || 1);
+
+        // Sözel ve Sayısal ayrı seçildiyse her oturum bağımsız optik form sayfası olur
+        var sheetDefinitions = [];
+        if (draft.layout === 'split') {
+          var verbalSubs = draft.subjects.filter(function(s) { return s.group === 'verbal'; });
+          var numericSubs = draft.subjects.filter(function(s) { return s.group === 'numeric'; });
+          if (verbalSubs.length) {
+            sheetDefinitions.push({
+              title: draft.name + ' - SÖZEL',
+              totalQ: draft.verbalTotal,
+              subjects: verbalSubs
+            });
+          }
+          if (numericSubs.length) {
+            sheetDefinitions.push({
+              title: draft.name + ' - SAYISAL',
+              totalQ: draft.numericTotal,
+              subjects: numericSubs
+            });
+          }
+        } else {
+          sheetDefinitions.push({
+            title: draft.name,
+            totalQ: draft.total,
+            subjects: draft.subjects
+          });
+        }
+
+        if (!sheetDefinitions.length) return;
+
+        // Tek A4 dikey sayfa (1240 x 1754 px @150 DPI)
+        var W = 1240;
+        var H = 1754;
+        var pageMargin = perA4 === 1 ? 36 : 24;
+
+        function buildColumns(subList) {
+          var cols = [];
+          var maxPerCol = perA4 >= 8 ? 10 : (perA4 >= 4 ? 20 : (perA4 === 2 ? 25 : 30));
+          subList.forEach(function(sub) {
+            for (var off = 0; off < sub.count; off += maxPerCol) {
+              var len = Math.min(maxPerCol, sub.count - off);
+              var rows = [];
+              for (var k = 0; k < len; k++) {
+                rows.push(1 + off + k);
+              }
+              var label = sub.count > maxPerCol
+                ? sub.name + ' (' + rows[0] + '-' + rows[rows.length - 1] + ')'
+                : sub.name;
+              cols.push({ title: label, rows: rows });
+            }
+          });
+          return cols;
+        }
+
+        function renderPageJpegBytes(sheetDef) {
+          var cv = document.createElement('canvas');
+          cv.width = W;
+          cv.height = H;
+          var ctx = cv.getContext('2d');
+
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, W, H);
+
+          var gridCols = perA4 <= 2 ? 1 : 2;
+          var gridRows = Math.ceil(perA4 / gridCols);
+          var slotGap = perA4 === 1 ? 0 : 18;
+          var slotW = (W - pageMargin * 2 - slotGap * (gridCols - 1)) / gridCols;
+          var slotH = (H - pageMargin * 2 - slotGap * (gridRows - 1)) / gridRows;
+
+          if (perA4 > 1) {
+            ctx.save();
+            ctx.strokeStyle = '#94a3b8';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([8, 6]);
+            for (var cLine = 1; cLine < gridCols; cLine++) {
+              var cxCut = pageMargin + cLine * slotW + (cLine - 0.5) * slotGap;
+              ctx.beginPath();
+              ctx.moveTo(cxCut, 10);
+              ctx.lineTo(cxCut, H - 10);
+              ctx.stroke();
+            }
+            for (var rLine = 1; rLine < gridRows; rLine++) {
+              var ryCut = pageMargin + rLine * slotH + (rLine - 0.5) * slotGap;
+              ctx.beginPath();
+              ctx.moveTo(10, ryCut);
+              ctx.lineTo(W - 10, ryCut);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          function drawFormSlot(sx, sy, sw, sh) {
+            var scale = Math.min(sw / 1168, sh / 1682);
+            var M = Math.max(12, Math.round(22 * scale));
+            var fx = sx + M;
+            var fy = sy + M;
+            var fw = sw - M * 2;
+            var fh = sh - M * 2;
+
+            // 6 Siyah Hizalama Karesi
+            ctx.fillStyle = '#0f172a';
+            var mk = Math.max(11, Math.round(22 * scale));
+            var halfMk = mk / 2;
+            var midY = fy + fh * 0.5;
+            var anchors = [
+              [fx, fy],
+              [fx + fw, fy],
+              [fx, midY],
+              [fx + fw, midY],
+              [fx, fy + fh],
+              [fx + fw, fy + fh]
+            ];
+            anchors.forEach(function(pt) {
+              ctx.fillRect(pt[0] - halfMk, pt[1] - halfMk, mk, mk);
+            });
+
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = Math.max(1.4, 2.4 * scale);
+            ctx.strokeRect(fx, fy, fw, fh);
+
+            var headFont = Math.max(10, Math.round(24 * scale));
+            var subFont = Math.max(8, Math.round(16 * scale));
+            var curY = fy + Math.max(16, Math.round(36 * scale));
+
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold ' + headFont + 'px Arial, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(sheetDef.title, fx + Math.max(10, 18 * scale), curY);
+
+            ctx.font = '600 ' + subFont + 'px Arial, sans-serif';
+            ctx.fillStyle = '#334155';
+            ctx.textAlign = 'right';
+            ctx.fillText(sheetDef.totalQ + ' Soru • ' + letters.length + ' Şık', fx + fw - Math.max(10, 18 * scale), curY);
+
+            curY += Math.max(6, Math.round(12 * scale));
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = Math.max(1, 1.6 * scale);
+            ctx.beginPath();
+            ctx.moveTo(fx + 10 * scale, curY);
+            ctx.lineTo(fx + fw - 10 * scale, curY);
+            ctx.stroke();
+
+            curY += Math.max(6, Math.round(10 * scale));
+            var infoH = Math.max(22, Math.round(46 * scale));
+            var padX = Math.max(10, Math.round(16 * scale));
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(fx + padX, curY, fw - padX * 2, infoH);
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = Math.max(1, 1.3 * scale);
+            ctx.strokeRect(fx + padX, curY, fw - padX * 2, infoH);
+
+            var infoFont = Math.max(8, Math.round(15 * scale));
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold ' + infoFont + 'px Arial, sans-serif';
+            ctx.textAlign = 'left';
+            var inX = fx + padX + 8 * scale;
+            var inW = fw - padX * 2 - 16 * scale;
+            var textY = curY + infoH * 0.66;
+
+            ctx.fillText('Öğrenci No: ______', inX, textY);
+            ctx.fillText('Öğrenci Ad Soyad: ________________', inX + inW * 0.25, textY);
+            ctx.fillText('Sınıf: ______', inX + inW * 0.76, textY);
+
+            curY += infoH + Math.max(8, Math.round(14 * scale));
+            var bodyTop = curY;
+            var bodyBottom = fy + fh - Math.max(10, Math.round(18 * scale));
+            var availH = Math.max(40, bodyBottom - bodyTop);
+            var bodyLeft = fx + padX;
+            var bodyW = fw - padX * 2;
+
+            var cols = buildColumns(sheetDef.subjects);
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(bodyLeft, bodyTop, bodyW, availH);
+            ctx.strokeStyle = '#64748b';
+            ctx.lineWidth = Math.max(1, 1.5 * scale);
+            ctx.strokeRect(bodyLeft, bodyTop, bodyW, availH);
+
+            var secHeadH = Math.max(16, Math.round(30 * scale));
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold ' + Math.max(8, Math.round(16 * scale)) + 'px Arial, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(sheetDef.title + ' (' + sheetDef.totalQ + ' Soru)', bodyLeft + 8 * scale, bodyTop + secHeadH * 0.72);
+
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(bodyLeft + 6 * scale, bodyTop + secHeadH);
+            ctx.lineTo(bodyLeft + bodyW - 6 * scale, bodyTop + secHeadH);
+            ctx.stroke();
+
+            if (!cols.length) return;
+
+            var pad = Math.max(4, Math.round(10 * scale));
+            var gap = Math.max(4, Math.round(8 * scale));
+            var numCols = cols.length;
+            var colW = (bodyW - pad * 2 - gap * (numCols - 1)) / numCols;
+            var colTop = bodyTop + secHeadH + pad * 0.6;
+            var colH = Math.max(24, availH - secHeadH - pad * 1.4);
+            var maxRows = 1;
+            cols.forEach(function(c) { if (c.rows.length > maxRows) maxRows = c.rows.length; });
+            var headerH = Math.max(15, Math.round(24 * scale));
+            var usableH = Math.max(20, colH - headerH - 6);
+            var rowStep = usableH / Math.max(maxRows, 1);
+            var maxRByHeight = (rowStep - 3) / 2;
+            var numAreaW = Math.max(18, 32 * scale);
+            var maxRByWidth = (colW - numAreaW - 8) / (letters.length * 2.28);
+            var radius = Math.max(4.5, Math.min(18, maxRByHeight, maxRByWidth));
+            var bubbleGap = radius * 2.22;
+
+            cols.forEach(function(col, cIdx) {
+              var cx = bodyLeft + pad + cIdx * (colW + gap);
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(cx, colTop, colW, colH);
+              ctx.strokeStyle = '#cbd5e1';
+              ctx.lineWidth = 0.8;
+              ctx.strokeRect(cx, colTop, colW, colH);
+
+              ctx.save();
+              ctx.beginPath();
+              ctx.rect(cx + 2, colTop, colW - 4, headerH);
+              ctx.clip();
+              ctx.fillStyle = '#1e293b';
+              ctx.font = 'bold ' + Math.max(8, Math.round(14 * scale)) + 'px Arial, sans-serif';
+              ctx.textAlign = 'left';
+              ctx.fillText(col.title, cx + 5 * scale, colTop + headerH * 0.72);
+              ctx.restore();
+
+              col.rows.forEach(function(qNo, rIdx) {
+                var ry = colTop + headerH + 2 + rIdx * rowStep + rowStep * 0.5;
+                ctx.fillStyle = '#0f172a';
+                ctx.font = 'bold ' + Math.max(7, Math.round(12 * scale)) + 'px Arial, sans-serif';
+                ctx.textAlign = 'right';
+                ctx.fillText(qNo + '.', cx + numAreaW - 4, ry + radius * 0.35);
+
+                var startBX = cx + numAreaW + radius + 1;
+                letters.forEach(function(ch, lIdx) {
+                  var bx = startBX + lIdx * bubbleGap;
+                  ctx.beginPath();
+                  ctx.arc(bx, ry, radius, 0, Math.PI * 2);
+                  ctx.fillStyle = '#ffffff';
+                  ctx.fill();
+                  ctx.strokeStyle = '#0f172a';
+                  ctx.lineWidth = Math.max(0.9, 1.3 * scale);
+                  ctx.stroke();
+
+                  ctx.fillStyle = '#0f172a';
+                  ctx.font = 'bold ' + Math.max(6, Math.round(radius * 0.95)) + 'px Arial, sans-serif';
+                  ctx.textAlign = 'center';
+                  ctx.fillText(ch, bx, ry + radius * 0.35);
+                });
+              });
+            });
+          }
+
+          for (var idx = 0; idx < perA4; idx++) {
+            var rIdx = Math.floor(idx / gridCols);
+            var cIdx = idx % gridCols;
+            var sx = pageMargin + cIdx * (slotW + slotGap);
+            var sy = pageMargin + rIdx * (slotH + slotGap);
+            drawFormSlot(sx, sy, slotW, slotH);
+          }
+
+          var jpegDataUrl = cv.toDataURL('image/jpeg', 0.92);
+          var b64 = jpegDataUrl.split(',')[1];
+          var binStr = atob(b64);
+          var imgBytes = new Uint8Array(binStr.length);
+          for (var i = 0; i < binStr.length; i++) {
+            imgBytes[i] = binStr.charCodeAt(i);
+          }
+          return imgBytes;
+        }
+
+        // Çok sayfalı A4 PDF (Sözel ayrı sayfa + Sayısal ayrı sayfa veya Tek sayfa)
+        var pageImages = sheetDefinitions.map(renderPageJpegBytes);
+        var enc = new TextEncoder();
+        var chunks = [];
+        var offsets = [0];
+        var bytePos = 0;
+
+        function pushStr(s) {
+          var arr = enc.encode(s);
+          chunks.push(arr);
+          bytePos += arr.length;
+        }
+        function pushBytes(u8) {
+          chunks.push(u8);
+          bytePos += u8.length;
+        }
+
+        var pageCount = pageImages.length;
+        var kidsRefs = [];
+        for (var p = 0; p < pageCount; p++) {
+          kidsRefs.push((3 + p * 3) + ' 0 R');
+        }
+
+        pushStr('%PDF-1.4\n');
+        offsets[1] = bytePos;
+        pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+
+        offsets[2] = bytePos;
+        pushStr('2 0 obj\n<< /Type /Pages /Kids [' + kidsRefs.join(' ') + '] /Count ' + pageCount + ' >>\nendobj\n');
+
+        for (var pIdx = 0; pIdx < pageCount; pIdx++) {
+          var pageObjNum = 3 + pIdx * 3;
+          var imgObjNum = pageObjNum + 1;
+          var cntObjNum = pageObjNum + 2;
+          var imgBytes = pageImages[pIdx];
+
+          offsets[pageObjNum] = bytePos;
+          pushStr(pageObjNum + ' 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 ' + imgObjNum + ' 0 R >> >> /Contents ' + cntObjNum + ' 0 R >>\nendobj\n');
+
+          offsets[imgObjNum] = bytePos;
+          pushStr(imgObjNum + ' 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + W + ' /Height ' + H + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + imgBytes.length + ' >>\nstream\n');
+          pushBytes(imgBytes);
+          pushStr('\nendstream\nendobj\n');
+
+          var contentStream = 'q 595.28 0 0 841.89 0 0 cm /Im0 Do Q\n';
+          offsets[cntObjNum] = bytePos;
+          pushStr(cntObjNum + ' 0 obj\n<< /Length ' + contentStream.length + ' >>\nstream\n' + contentStream + 'endstream\nendobj\n');
+        }
+
+        var totalObjs = 3 + pageCount * 3;
+        var xrefPos = bytePos;
+        pushStr('xref\n0 ' + totalObjs + '\n0000000000 65535 f \n');
+        for (var objIdx = 1; objIdx < totalObjs; objIdx++) {
+          var offStr = String(offsets[objIdx]).padStart(10, '0');
+          pushStr(offStr + ' 00000 n \n');
+        }
+        pushStr('trailer\n<< /Size ' + totalObjs + ' /Root 1 0 R >>\nstartxref\n' + xrefPos + '\n%%EOF');
+
+        var pdfBlob = new Blob(chunks, { type: 'application/pdf' });
+        var safeFileName = (draft.name || 'optik_form')
+          .toLowerCase()
+          .replace(/[^a-z0-9ğüşıöç_-]+/gi, '_')
+          .replace(/^_+|_+$/g, '') || 'optik_form';
+        triggerCrossPlatformDownload(pdfBlob, safeFileName + '_A4_' + perA4 + 'li.pdf', 'application/pdf');
+        showToast(pageCount > 1 ? ('Sözel ve Sayısal ayrı 2 sayfa A4 PDF indirildi.') : ('A4 (' + perA4 + ' form/sayfa) PDF indirildi.'));
+      }
+
+      function loadDraftIntoEditor(form) {
+        if (!form) return;
+        document.getElementById('form-title-inp').value = form.name;
+        document.getElementById('form-layout-sel').value = form.layout || 'split';
+        document.getElementById('form-options-sel').value = String(form.optionCount || 4);
+        var perSel = document.getElementById('form-per-a4-sel');
+        if (perSel) perSel.value = String(form.perA4 || 1);
+
+        var map = {};
+        (form.subjects || []).forEach(function(s) { map[s.code] = s.count; });
+        SUBJECT_DEFS.forEach(function(def) {
+          var inp = document.getElementById('fq-' + def.code);
+          if (inp) inp.value = String(map[def.code] || 0);
+        });
+        updateFormCountsOnly();
+      }
+
+      function renderFormsView() {
+        var activeTest = getTestById(state.activeExamId);
+        var activeForm = activeTest ? getFormById(activeTest.formId) : getFormById(null);
+
+        if (activeForm && !document.getElementById('form-title-inp').dataset.dirty) {
+          loadDraftIntoEditor(activeForm);
+        } else {
+          updateFormCountsOnly();
+        }
+
+        document.getElementById('form-preview-box').classList.toggle('hidden', !previewOpen);
+
+        var listEl = document.getElementById('saved-forms-list');
+        if (!state.forms.length) {
+          listEl.innerHTML = '<div class="muted">Kayıtlı optik form yok. Yukarıdan yeni bir optik form oluşturup "Seç" diyerek ekleyebilirsin.</div>';
+          return;
+        }
+        listEl.innerHTML = state.forms.map(function(f) {
+          var qSum = (f.subjects || []).reduce(function(a, b) { return a + b.count; }, 0);
+          var layText = f.layout === 'split' ? 'Sözel/Sayısal Ayrı' : 'Tek Blok';
+          var perText = (f.perA4 || 1) + ' Form/A4';
+          var isSelectedOnTest = activeTest && activeTest.formId === f.id;
+          return (
+            '<div class="test-item' + (isSelectedOnTest ? ' active' : '') + '">' +
+              '<div>' +
+                '<div class="test-title">' + esc(f.name) + (isSelectedOnTest ? ' <span class="pill pill-green" style="margin-left:4px;">Seçili</span>' : '') + '</div>' +
+                '<div class="muted">' + qSum + ' Soru • ' + (f.optionCount || 4) + ' Şık • ' + layText + ' • ' + perText + '</div>' +
+              '</div>' +
+              '<div class="row">' +
+                '<button type="button" class="btn btn-sm" data-act="preview-saved-form" data-id="' + esc(f.id) + '">Önizle</button>' +
+                '<button type="button" class="btn btn-sm btn-primary" data-act="use-form-test" data-id="' + esc(f.id) + '">Seç</button>' +
+                '<button type="button" class="btn btn-sm btn-danger" data-act="del-saved-form" data-id="' + esc(f.id) + '">Sil</button>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+      }
+
+      // Sınav Oku render
+      function renderScanView() {
+        var test = getTestById(state.activeExamId);
+        var infoEl = document.getElementById('scan-exam-info');
+        var stuSel = document.getElementById('scan-student-select');
+        var gridEl = document.getElementById('scan-questions-grid');
+
+        var clsStudents = state.students.filter(function(s) {
+          return s.schoolId === state.activeSchoolId && (!state.activeClassId || s.classId === state.activeClassId);
+        });
+
+        stuSel.innerHTML = clsStudents.length
+          ? clsStudents.map(function(s) { return '<option value="' + esc(s.id) + '">' + esc(s.no + ' - ' + s.name) + '</option>'; }).join('')
+          : '<option value="">Öğrenci Bulunamadı</option>';
+
+        if (!test) {
+          infoEl.textContent = 'Önce Testler menüsünden bir test oluşturun veya seçin.';
+          gridEl.innerHTML = '';
+          document.getElementById('scan-results-tbody').innerHTML = '<tr><td colspan="6" class="muted">Aktif test yok.</td></tr>';
+          return;
+        }
+
+        var form = getFormById(test.formId);
+        var letters = getOptionLetters(form ? form.optionCount : 4);
+        var totalQ = (form && form.subjects ? form.subjects : []).reduce(function(a, b) { return a + b.count; }, 0);
+        var sessionBar = document.getElementById('scan-session-bar');
+        var sessionSel = document.getElementById('scan-session-sel');
+        if (sessionBar && sessionSel) {
+          var hasVerbal = (form && form.subjects || []).some(function(s) { return s.group === 'verbal'; });
+          var hasNumeric = (form && form.subjects || []).some(function(s) { return s.group === 'numeric'; });
+          var showSessionSel = form && form.layout === 'split' && hasVerbal && hasNumeric;
+          sessionBar.classList.toggle('hidden', !showSessionSel);
+        }
+        infoEl.textContent = test.name + ' • ' + (form ? form.name : '') + ' (' + totalQ + ' Soru, ' + letters.length + ' Şık)';
+
+        if (currentScanAnswers.length !== totalQ) {
+          currentScanAnswers = new Array(totalQ).fill('');
+        }
+
+        var itemsHtml = [];
+        var qCounter = 1;
+        (form ? form.subjects : []).forEach(function(sub) {
+          for (var i = 0; i < sub.count; i++) {
+            var idx = qCounter - 1;
+            var picked = currentScanAnswers[idx] || '';
+            var optsHtml = letters.map(function(opt) {
+              return '<button type="button" class="opt-btn' + (picked === opt ? ' picked' : '') + '" data-q="' + idx + '" data-opt="' + opt + '">' + opt + '</button>';
+            }).join('');
+            itemsHtml.push(
+              '<div class="q-cell">' +
+                '<span style="font-size:12px; font-weight:700;">' + qCounter + '. <span class="muted">' + esc(sub.code) + '</span></span>' +
+                '<div class="opt-group">' + optsHtml + '</div>' +
+              '</div>'
+            );
+            qCounter++;
+          }
+        });
+        gridEl.innerHTML = itemsHtml.join('');
+
+        var testResults = state.results.filter(function(r) { return r.testId === test.id; });
+        var tbody = document.getElementById('scan-results-tbody');
+        if (!testResults.length) {
+          tbody.innerHTML = '<tr><td colspan="7" class="muted">Bu test için henüz sonuç kaydedilmedi.</td></tr>';
+        } else {
+          tbody.innerHTML = testResults.map(function(r) {
+            var st = state.students.find(function(x) { return x.id === r.studentId; });
+            return (
+              '<tr>' +
+                '<td>' + esc(st ? st.no : '-') + '</td>' +
+                '<td>' + esc(st ? st.name : 'Bilinmeyen') + '</td>' +
+                '<td>' + r.verbalNet + '</td>' +
+                '<td>' + r.numericNet + '</td>' +
+                '<td><b>' + r.totalNet + '</b></td>' +
+                '<td><span class="pill pill-green">' + (r.score100 || 0) + '</span></td>' +
+                '<td><button type="button" class="btn btn-sm btn-danger" data-act="del-result" data-id="' + esc(r.id) + '">Sil</button></td>' +
+              '</tr>'
+            );
+          }).join('');
+        }
+      }
+
+      // 6 Nokta Hizalama Algılama: [0:SolÜst, 1:SağÜst, 2:SolOrta, 3:SağOrta, 4:SolAlt, 5:SağAlt]
+      function detectSixAnchors(imageData, w, h) {
+        var data = imageData.data;
+        var block = Math.max(8, Math.round(Math.min(w, h) * 0.026));
+
+        function findDarkestInRegion(x0, y0, x1, y1, maxAllowedLum) {
+          var bestScore = 999999;
+          var bestPt = null;
+          for (var y = y0; y <= y1; y += 3) {
+            for (var x = x0; x <= x1; x += 3) {
+              var sum = 0;
+              var cnt = 0;
+              for (var dy = 0; dy < block; dy += 2) {
+                for (var dx = 0; dx < block; dx += 2) {
+                  var idx = ((y + dy) * w + (x + dx)) * 4;
+                  var lum = data[idx] * 0.299 + data[idx + 1] * 0.587 + data[idx + 2] * 0.114;
+                  sum += lum;
+                  cnt++;
+                }
+              }
+              var avg = sum / cnt;
+              if (avg < bestScore) {
+                bestScore = avg;
+                bestPt = { x: x + block * 0.5, y: y + block * 0.5 };
+              }
+            }
+          }
+          if (!bestPt || bestScore > maxAllowedLum) return null;
+          return bestPt;
+        }
+
+        var tl = findDarkestInRegion(4, 4, Math.floor(w * 0.26), Math.floor(h * 0.26), 100);
+        var tr = findDarkestInRegion(Math.floor(w * 0.74), 4, w - block - 4, Math.floor(h * 0.26), 100);
+        var bl = findDarkestInRegion(4, Math.floor(h * 0.74), Math.floor(w * 0.26), h - block - 4, 100);
+        var br = findDarkestInRegion(Math.floor(w * 0.74), Math.floor(h * 0.74), w - block - 4, h - block - 4, 100);
+        if (!tl || !tr || !bl || !br) return null;
+
+        // Orta kenar karelerini köşe doğrusu çevresinde ara (bulunamazsa orta noktayı enterpole et)
+        var estMlX = (tl.x + bl.x) * 0.5;
+        var estMlY = (tl.y + bl.y) * 0.5;
+        var estMrX = (tr.x + br.x) * 0.5;
+        var estMrY = (tr.y + br.y) * 0.5;
+        var searchR = Math.max(24, Math.round(Math.min(w, h) * 0.08));
+
+        var ml = findDarkestInRegion(
+          Math.max(4, Math.floor(estMlX - searchR)),
+          Math.max(4, Math.floor(estMlY - searchR)),
+          Math.min(w - block - 4, Math.floor(estMlX + searchR)),
+          Math.min(h - block - 4, Math.floor(estMlY + searchR)),
+          105
+        ) || { x: estMlX, y: estMlY };
+
+        var mr = findDarkestInRegion(
+          Math.max(4, Math.floor(estMrX - searchR)),
+          Math.max(4, Math.floor(estMrY - searchR)),
+          Math.min(w - block - 4, Math.floor(estMrX + searchR)),
+          Math.min(h - block - 4, Math.floor(estMrY + searchR)),
+          105
+        ) || { x: estMrX, y: estMrY };
+
+        return [tl, tr, ml, mr, bl, br];
+      }
+
+      function bilinearSampleLum(data, w, h, x, y) {
+        var ix = Math.max(0, Math.min(w - 1, Math.round(x)));
+        var iy = Math.max(0, Math.min(h - 1, Math.round(y)));
+        var idx = (iy * w + ix) * 4;
+        return data[idx] * 0.299 + data[idx + 1] * 0.587 + data[idx + 2] * 0.114;
+      }
+
+      // 6 Nokta Parçalı Bilineer Eşleme (Üst yarı v <= 0.5 ve Alt yarı v > 0.5 ayrı düzeltilir)
+      function readBubblesFromSixAnchors(imageData, w, h, anchors, overlayCtx) {
+        var test = getTestById(state.activeExamId);
+        if (!test) return false;
+        var form = getFormById(test.formId);
+        if (!form || !form.subjects || !form.subjects.length) return false;
+
+        var letters = getOptionLetters(form.optionCount || 4);
+        var thrPct = parseInt(document.getElementById('scan-threshold').value, 10) || 42;
+        var data = imageData.data;
+        var perA4 = form.perA4 || 1;
+
+        function mapPt(u, v) {
+          var p00, p10, p01, p11, localV;
+          if (v <= 0.5) {
+            p00 = anchors[0]; p10 = anchors[1];
+            p01 = anchors[2]; p11 = anchors[3];
+            localV = v * 2;
+          } else {
+            p00 = anchors[2]; p10 = anchors[3];
+            p01 = anchors[4]; p11 = anchors[5];
+            localV = (v - 0.5) * 2;
+          }
+          var topX = p00.x + (p10.x - p00.x) * u;
+          var topY = p00.y + (p10.y - p00.y) * u;
+          var botX = p01.x + (p11.x - p01.x) * u;
+          var botY = p01.y + (p11.y - p01.y) * u;
+          return {
+            x: topX + (botX - topX) * localV,
+            y: topY + (botY - topY) * localV
+          };
+        }
+
+        function buildCols(subList, startQ) {
+          var cols = [];
+          var q = startQ;
+          var maxPerCol = perA4 >= 8 ? 10 : (perA4 >= 4 ? 20 : (perA4 === 2 ? 25 : 30));
+          subList.forEach(function(sub) {
+            for (var off = 0; off < sub.count; off += maxPerCol) {
+              var len = Math.min(maxPerCol, sub.count - off);
+              var rows = [];
+              for (var k = 0; k < len; k++) rows.push(q + off + k);
+              cols.push({ rows: rows });
+            }
+            q += sub.count;
+          });
+          return cols;
+        }
+
+        var groups = [];
+        var verbalTotal = form.subjects.filter(function(s) { return s.group === 'verbal'; }).reduce(function(a, b) { return a + b.count; }, 0);
+        if (form.layout === 'split') {
+          var vCols = buildCols(form.subjects.filter(function(s) { return s.group === 'verbal'; }), 1);
+          var nCols = buildCols(form.subjects.filter(function(s) { return s.group === 'numeric'; }), verbalTotal + 1);
+          var sessionEl = document.getElementById('scan-session-sel');
+          var activeSession = sessionEl ? sessionEl.value : 'verbal';
+          if (vCols.length && nCols.length) {
+            if (activeSession === 'numeric') {
+              groups.push({ u0: 0.03, u1: 0.97, cols: nCols });
+            } else {
+              groups.push({ u0: 0.03, u1: 0.97, cols: vCols });
+            }
+          } else if (vCols.length) {
+            groups.push({ u0: 0.03, u1: 0.97, cols: vCols });
+          } else if (nCols.length) {
+            groups.push({ u0: 0.03, u1: 0.97, cols: nCols });
+          }
+        } else {
+          groups.push({ u0: 0.03, u1: 0.97, cols: buildCols(form.subjects, 1) });
+        }
+
+        var vTop = 0.145;
+        var vBot = 0.975;
+        var newAnswers = currentScanAnswers.slice();
+
+        groups.forEach(function(grp) {
+          var numCols = grp.cols.length;
+          var colSpan = (grp.u1 - grp.u0) / numCols;
+          var maxRows = 1;
+          grp.cols.forEach(function(c) { if (c.rows.length > maxRows) maxRows = c.rows.length; });
+          var rowStep = (vBot - vTop - 0.03) / Math.max(maxRows, 1);
+
+          grp.cols.forEach(function(col, cIdx) {
+            var cu0 = grp.u0 + cIdx * colSpan;
+            var cu1 = cu0 + colSpan * 0.94;
+            var bStart = cu0 + (cu1 - cu0) * 0.30;
+            var bStep = ((cu1 - cu0) * 0.64) / letters.length;
+
+            col.rows.forEach(function(qNo, rIdx) {
+              var vPos = vTop + 0.025 + rIdx * rowStep + rowStep * 0.5;
+              var scores = [];
+              var minLum = 255;
+              var maxLum = 0;
+
+              letters.forEach(function(ch, lIdx) {
+                var uPos = bStart + lIdx * bStep;
+                var pt = mapPt(uPos, vPos);
+                var lum = bilinearSampleLum(data, w, h, pt.x, pt.y);
+                scores.push({ opt: ch, lum: lum, pt: pt });
+                if (lum < minLum) minLum = lum;
+                if (lum > maxLum) maxLum = lum;
+              });
+
+              var picked = '';
+              var contrast = maxLum - minLum;
+              var thresholdLum = 255 * (1 - thrPct / 100);
+              if (contrast > 22 && minLum < thresholdLum) {
+                scores.sort(function(a, b) { return a.lum - b.lum; });
+                if (scores.length === 1 || (scores[1].lum - scores[0].lum) > 12) {
+                  picked = scores[0].opt;
+                }
+              }
+              newAnswers[qNo - 1] = picked;
+
+              if (overlayCtx) {
+                scores.forEach(function(sc) {
+                  overlayCtx.beginPath();
+                  overlayCtx.arc(sc.pt.x, sc.pt.y, 4, 0, Math.PI * 2);
+                  overlayCtx.fillStyle = (sc.opt === picked) ? '#ef4444' : 'rgba(14, 165, 233, 0.75)';
+                  overlayCtx.fill();
+                });
+              }
+            });
+          });
+        });
+
+        currentScanAnswers = newAnswers;
+        return true;
+      }
+
+      function stopLiveCamera() {
+        if (cameraAnimId) {
+          cancelAnimationFrame(cameraAnimId);
+          cameraAnimId = null;
+        }
+        if (cameraStream) {
+          cameraStream.getTracks().forEach(function(t) { t.stop(); });
+          cameraStream = null;
+        }
+        var camBar = document.getElementById('cam-controls-bar');
+        var btnStart = document.getElementById('btn-cam-start');
+        var btnStop = document.getElementById('btn-cam-stop');
+        if (camBar) camBar.classList.add('hidden');
+        if (btnStart) btnStart.classList.remove('hidden');
+        if (btnStop) btnStop.classList.add('hidden');
+      }
+
+      function drawAnchorsOverlay(ctx, anchors) {
+        if (!anchors || anchors.length < 6) return;
+        ctx.save();
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(anchors[0].x, anchors[0].y);
+        ctx.lineTo(anchors[1].x, anchors[1].y);
+        ctx.lineTo(anchors[3].x, anchors[3].y);
+        ctx.lineTo(anchors[5].x, anchors[5].y);
+        ctx.lineTo(anchors[4].x, anchors[4].y);
+        ctx.lineTo(anchors[2].x, anchors[2].y);
+        ctx.closePath();
+        ctx.stroke();
+
+        // Orta yatay bölme çizgisi
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(anchors[2].x, anchors[2].y);
+        ctx.lineTo(anchors[3].x, anchors[3].y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Sürüklenebilir 6 kulp
+        anchors.forEach(function(pt, i) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 10, 0, Math.PI * 2);
+          ctx.fillStyle = (i === draggingAnchorIdx) ? '#f59e0b' : 'rgba(34, 197, 94, 0.85)';
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+
+      function processFrameOnCanvas(sourceEl, srcW, srcH, forceRead) {
+        var cv = document.getElementById('scan-canvas');
+        var ctx = cv.getContext('2d');
+        cv.width = 800;
+        cv.height = Math.max(360, Math.round(800 * (srcH / Math.max(srcW, 1))));
+        ctx.drawImage(sourceEl, 0, 0, cv.width, cv.height);
+
+        var imgData = ctx.getImageData(0, 0, cv.width, cv.height);
+        var anchors = (!cameraStream && manualAnchors) ? manualAnchors : detectSixAnchors(imgData, cv.width, cv.height);
+        var pill = document.getElementById('cam-status-pill');
+
+        if (anchors) {
+          if (!cameraStream) manualAnchors = anchors;
+          drawAnchorsOverlay(ctx, anchors);
+          if (pill) pill.textContent = '6 Hizalama Noktası Algılandı ✓';
+
+          var autoChk = document.getElementById('chk-auto-scan');
+          var now = Date.now();
+          if (forceRead || (autoChk && autoChk.checked && now - autoLockCooldown > 1800)) {
+            autoLockCooldown = now;
+            if (readBubblesFromSixAnchors(imgData, cv.width, cv.height, anchors, ctx)) {
+              drawAnchorsOverlay(ctx, anchors);
+              renderScanView();
+              if (forceRead) showToast('Form 6 hizalama noktasından okundu.');
+            }
+          }
+        } else {
+          if (pill) pill.textContent = '6 siyah hizalama karesini kadraja alın...';
+          if (forceRead) {
+            // Manuel sürükleme için varsayılan 6 kulp yerleştir
+            var padX = Math.round(cv.width * 0.12);
+            var padY = Math.round(cv.height * 0.08);
+            var midY = Math.round(cv.height * 0.5);
+            manualAnchors = [
+              { x: padX, y: padY },
+              { x: cv.width - padX, y: padY },
+              { x: padX, y: midY },
+              { x: cv.width - padX, y: midY },
+              { x: padX, y: cv.height - padY },
+              { x: cv.width - padX, y: cv.height - padY }
+            ];
+            drawAnchorsOverlay(ctx, manualAnchors);
+            showToast('Otomatik bulunamadı; yeşil noktaları sürükleyip 6 kareye oturtun.');
+          }
+        }
+      }
+
+      function startLiveCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('Tarayıcı canlı kamerayı desteklemiyor; Fotoğraf Seç kullanabilirsiniz.');
+          return;
+        }
+        stopLiveCamera();
+        navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+          audio: false
+        }).then(function(stream) {
+          cameraStream = stream;
+          var video = document.getElementById('scan-video');
+          video.srcObject = stream;
+          video.play();
+
+          document.getElementById('cam-controls-bar').classList.remove('hidden');
+          document.getElementById('btn-cam-start').classList.add('hidden');
+          document.getElementById('btn-cam-stop').classList.remove('hidden');
+
+          function loop() {
+            if (!cameraStream) return;
+            if (video.readyState >= 2) {
+              processFrameOnCanvas(video, video.videoWidth, video.videoHeight, false);
+            }
+            cameraAnimId = requestAnimationFrame(loop);
+          }
+          cameraAnimId = requestAnimationFrame(loop);
+          showToast('Canlı kamera açıldı.');
+        }).catch(function() {
+          showToast('Kamera izni verilmedi veya açılamadı.');
+        });
+      }
+
+      function renderSettingsView() {
+        document.getElementById('set-wrong-rule').value = String(state.settings.wrongRule);
+        var autoNextEl = document.getElementById('set-auto-next');
+        if (autoNextEl) autoNextEl.value = state.settings.autoNext === false ? '0' : '1';
+
+        var test = getTestById(state.activeExamId);
+        var subEl = document.getElementById('key-editor-subtitle');
+        var gridEl = document.getElementById('key-editor-grid');
+        if (!test) {
+          subEl.textContent = 'Cevap anahtarı düzenlemek için önce aktif bir test seçin.';
+          gridEl.innerHTML = '';
+          return;
+        }
+        var form = getFormById(test.formId);
+        var bk = document.getElementById('key-booklet-sel').value || 'A';
+        var letters = getOptionLetters(form ? form.optionCount : 4);
+        var keyArr = (test.keys && test.keys[bk]) || [];
+        subEl.textContent = test.name + ' (' + bk + ' Kitapçığı)';
+
+        var items = [];
+        var qNum = 1;
+        (form ? form.subjects : []).forEach(function(sub) {
+          for (var i = 0; i < sub.count; i++) {
+            var idx = qNum - 1;
+            var curOpt = keyArr[idx] || '';
+            var btns = letters.map(function(ch) {
+              return '<button type="button" class="opt-btn' + (curOpt === ch ? ' picked' : '') + '" data-kq="' + idx + '" data-opt="' + ch + '">' + ch + '</button>';
+            }).join('');
+            items.push(
+              '<div class="q-cell">' +
+                '<span style="font-size:12px; font-weight:700;">' + qNum + '. <span class="muted">' + esc(sub.code) + '</span></span>' +
+                '<div class="opt-group">' + btns + '</div>' +
+              '</div>'
+            );
+            qNum++;
+          }
+        });
+        gridEl.innerHTML = items.join('');
+      }
+
+      function renderAll() {
+        renderTopBar();
+        renderTestsView();
+        renderStudentsView();
+        renderClassesView();
+        renderSchoolsView();
+        renderFormsView();
+        renderScanView();
+        renderSettingsView();
+      }
+
+      function applyFormToActiveTest(formObj) {
+        var test = getTestById(state.activeExamId);
+        if (!test) {
+          showToast('Önce aktif bir test seçin veya oluşturun.');
+          return;
+        }
+        test.formId = formObj.id;
+        var letters = getOptionLetters(formObj.optionCount);
+        var totalQ = (formObj.subjects || []).reduce(function(a, b) { return a + b.count; }, 0);
+        var keyA = [];
+        for (var i = 0; i < totalQ; i++) keyA.push(letters[i % letters.length]);
+        test.keys = { A: keyA, B: keyA.slice() };
+        currentScanAnswers = new Array(totalQ).fill('');
+        previewOpen = false;
+        document.getElementById('form-title-inp').dataset.dirty = '';
+        saveState();
+        renderAll();
+        showToast('Form seçildi ve teste uygulandı.');
+      }
+
+      function bindCanvasAnchorDrag() {
+        var cv = document.getElementById('scan-canvas');
+        if (!cv) return;
+
+        function getCanvasCoords(clientX, clientY) {
+          var rect = cv.getBoundingClientRect();
+          return {
+            x: (clientX - rect.left) * (cv.width / Math.max(rect.width, 1)),
+            y: (clientY - rect.top) * (cv.height / Math.max(rect.height, 1))
+          };
+        }
+
+        function onDown(clientX, clientY) {
+          if (!manualAnchors || cameraStream) return;
+          var pt = getCanvasCoords(clientX, clientY);
+          var bestIdx = -1;
+          var bestDist = 34;
+          manualAnchors.forEach(function(a, idx) {
+            var d = Math.hypot(a.x - pt.x, a.y - pt.y);
+            if (d < bestDist) {
+              bestDist = d;
+              bestIdx = idx;
+            }
+          });
+          if (bestIdx >= 0) {
+            draggingAnchorIdx = bestIdx;
+          }
+        }
+
+        function onMove(clientX, clientY) {
+          if (draggingAnchorIdx < 0 || !manualAnchors || !lastLoadedImage) return;
+          var pt = getCanvasCoords(clientX, clientY);
+          manualAnchors[draggingAnchorIdx] = {
+            x: Math.max(4, Math.min(cv.width - 4, pt.x)),
+            y: Math.max(4, Math.min(cv.height - 4, pt.y))
+          };
+          processFrameOnCanvas(lastLoadedImage, lastLoadedImage.width, lastLoadedImage.height, true);
+        }
+
+        function onUp() {
+          draggingAnchorIdx = -1;
+        }
+
+        cv.addEventListener('mousedown', function(e) { onDown(e.clientX, e.clientY); });
+        window.addEventListener('mousemove', function(e) { if (draggingAnchorIdx >= 0) onMove(e.clientX, e.clientY); });
+        window.addEventListener('mouseup', onUp);
+
+        cv.addEventListener('touchstart', function(e) {
+          if (e.touches && e.touches[0]) {
+            onDown(e.touches[0].clientX, e.touches[0].clientY);
+            if (draggingAnchorIdx >= 0) e.preventDefault();
+          }
+        }, { passive: false });
+        cv.addEventListener('touchmove', function(e) {
+          if (draggingAnchorIdx >= 0 && e.touches && e.touches[0]) {
+            e.preventDefault();
+            onMove(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        }, { passive: false });
+        cv.addEventListener('touchend', onUp);
+      }
+
+      // Olay bağlantıları
+      function bindEvents() {
+        bindCanvasAnchorDrag();
+        document.getElementById('btn-menu-open').addEventListener('click', openDrawer);
+        document.getElementById('btn-menu-close').addEventListener('click', closeDrawer);
+        document.getElementById('drawer-backdrop').addEventListener('click', closeDrawer);
+
+        document.querySelectorAll('.nav-item').forEach(function(btn) {
+          btn.addEventListener('click', function() {
+            var target = this.getAttribute('data-nav');
+            if (target) navigateTo(target);
+          });
+        });
+
+        document.querySelectorAll('.back-btn').forEach(function(btn) {
+          btn.addEventListener('click', function() {
+            var backTarget = this.getAttribute('data-back');
+            if (state.history.length > 0) goBack();
+            else navigateTo(backTarget || 'tests', false);
+          });
+        });
+
+        document.addEventListener('keydown', function(e) {
+          if (e.key === 'Escape') {
+            closeDrawer();
+            var ntp = document.getElementById('new-test-panel');
+            if (ntp && !ntp.classList.contains('hidden')) {
+              ntp.classList.add('hidden');
+            }
+          }
+        });
+
+        document.getElementById('top-class-select').addEventListener('change', function() {
+          state.activeClassId = this.value;
+          ensureValidSelection();
+          saveState();
+          renderAll();
+        });
+
+        document.getElementById('top-exam-select').addEventListener('change', function() {
+          state.activeExamId = this.value;
+          currentScanAnswers = [];
+          saveState();
+          renderAll();
+        });
+
+        function hideNewTestPanel() {
+          document.getElementById('new-test-panel').classList.add('hidden');
+          document.getElementById('new-test-name').value = '';
+          document.getElementById('nt-key-paste').value = '';
+          document.getElementById('nt-key-file-status').textContent = 'Cevap anahtarı fotoğrafı veya PDF belgesi seçerek otomatik okutun.';
+          draftTestKeys = { A: [], B: [] };
+        }
+
+        document.getElementById('btn-toggle-new-test').addEventListener('click', function() {
+          var panel = document.getElementById('new-test-panel');
+          var willOpen = panel.classList.contains('hidden');
+          if (willOpen) {
+            draftTestKeys = { A: [], B: [] };
+            panel.classList.remove('hidden');
+            renderNewTestKeyEditor();
+            document.getElementById('new-test-name').focus();
+          } else {
+            hideNewTestPanel();
+          }
+        });
+
+        document.getElementById('btn-cancel-new-test').addEventListener('click', hideNewTestPanel);
+        document.getElementById('btn-cancel-new-test-x').addEventListener('click', hideNewTestPanel);
+
+        document.getElementById('new-test-preset').addEventListener('change', renderNewTestKeyEditor);
+        document.getElementById('new-test-form').addEventListener('change', renderNewTestKeyEditor);
+        document.getElementById('nt-layout').addEventListener('change', renderNewTestKeyEditor);
+        document.getElementById('nt-options').addEventListener('change', renderNewTestKeyEditor);
+        document.getElementById('nt-key-booklet').addEventListener('change', renderNewTestKeyEditor);
+
+        document.querySelectorAll('.nt-q-inp').forEach(function(inp) {
+          inp.addEventListener('input', renderNewTestKeyEditor);
+        });
+
+        document.getElementById('btn-nt-fill-lgs').addEventListener('click', function() {
+          var lgsMap = { TR: 20, INK: 10, DIN: 10, ING: 10, MAT: 20, FEN: 20 };
+          Object.keys(lgsMap).forEach(function(code) {
+            var el = document.getElementById('ntq-' + code);
+            if (el) el.value = String(lgsMap[code]);
+          });
+          document.getElementById('nt-layout').value = 'split';
+          document.getElementById('nt-options').value = '4';
+          renderNewTestKeyEditor();
+        });
+
+        document.getElementById('nt-key-grid').addEventListener('click', function(e) {
+          var btn = e.target.closest('button[data-ntkq]');
+          if (!btn) return;
+          var idx = parseInt(btn.getAttribute('data-ntkq'), 10);
+          var opt = btn.getAttribute('data-opt');
+          var bk = document.getElementById('nt-key-booklet').value || 'A';
+          if (!isNaN(idx)) {
+            draftTestKeys[bk][idx] = (draftTestKeys[bk][idx] === opt) ? '' : opt;
+            renderNewTestKeyEditor();
+          }
+        });
+
+        document.getElementById('btn-nt-apply-paste').addEventListener('click', function() {
+          var spec = getDraftTestSpec();
+          var bk = document.getElementById('nt-key-booklet').value || 'A';
+          var letters = getOptionLetters(spec.optionCount);
+          var raw = document.getElementById('nt-key-paste').value.toUpperCase().replace(/[^A-E]/g, '');
+          if (!raw) {
+            showToast('Yapıştırılacak cevap harfi bulunamadı.');
+            return;
+          }
+          var applied = 0;
+          for (var i = 0; i < spec.totalQ && i < raw.length; i++) {
+            if (letters.indexOf(raw[i]) !== -1) {
+              draftTestKeys[bk][i] = raw[i];
+              applied++;
+            }
+          }
+          renderNewTestKeyEditor();
+          showToast(applied + ' soru ' + bk + ' kitapçığına uygulandı.');
+        });
+
+        document.getElementById('btn-nt-copy-a-to-b').addEventListener('click', function() {
+          draftTestKeys.B = draftTestKeys.A.slice();
+          renderNewTestKeyEditor();
+          showToast('A kitapçığı B kitapçığına kopyalandı.');
+        });
+
+        document.getElementById('btn-nt-clear-key').addEventListener('click', function() {
+          var bk = document.getElementById('nt-key-booklet').value || 'A';
+          draftTestKeys[bk] = draftTestKeys[bk].map(function() { return ''; });
+          renderNewTestKeyEditor();
+          showToast(bk + ' kitapçığı temizlendi.');
+        });
+
+        // Görsel veya PDF dosyasından cevap anahtarı çıkarma (Gemini AI Vision + Yedek OCR)
+        function parseAnswerKeyFromText(rawText, spec) {
+          var letters = getOptionLetters(spec.optionCount);
+          var validSet = letters.join('');
+          var result = new Array(spec.totalQ).fill('');
+          var text = (rawText || '').toUpperCase();
+
+          // 1. Yöntem: "1-A", "1. B", "1) C", "1: D", "1 A" gibi numaralı eşleşmeleri yakala
+          var pairRegex = new RegExp('(?:^|[^0-9A-Z])(\\d{1,3})\\s*[\\-\\.\\)\\:\\/\\s]+\\s*([' + validSet + '])(?=$|[^0-9A-Z])', 'g');
+          var match;
+          var numberedHits = 0;
+          while ((match = pairRegex.exec(text)) !== null) {
+            var qNo = parseInt(match[1], 10);
+            var ans = match[2];
+            if (qNo >= 1 && qNo <= spec.totalQ && !result[qNo - 1]) {
+              result[qNo - 1] = ans;
+              numberedHits++;
+            }
+          }
+
+          // 2. Yöntem: Eğer numaralı eşleşme yetersizse ardışık şık dizilerini (en az 5 harf) sırayla al
+          if (numberedHits < Math.min(5, spec.totalQ)) {
+            var seqRegex = new RegExp('[' + validSet + ']{5,}', 'g');
+            var seqMatches = text.match(seqRegex);
+            if (seqMatches && seqMatches.length) {
+              var combined = seqMatches.join('');
+              var filled = 0;
+              for (var i = 0; i < spec.totalQ && i < combined.length; i++) {
+                result[i] = combined[i];
+                filled++;
+              }
+              return { answers: result, count: filled };
+            }
+          }
+          return { answers: result, count: numberedHits };
+        }
+
+        function fileToBase64(file) {
+          return new Promise(function(resolve, reject) {
+            var reader = new FileReader();
+            reader.onload = function() {
+              var res = String(reader.result || '');
+              var idx = res.indexOf(',');
+              resolve(idx >= 0 ? res.slice(idx + 1) : res);
+            };
+            reader.onerror = function() { reject(new Error('Dosya okunamadı.')); };
+            reader.readAsDataURL(file);
+          });
+        }
+
+        async function renderPdfPagesToBase64Images(file) {
+          if (!window.pdfjsLib) return [];
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+          var arrayBuffer = await file.arrayBuffer();
+          var pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+          var images = [];
+          var maxPages = Math.min(pdf.numPages, 3);
+          for (var p = 1; p <= maxPages; p++) {
+            var page = await pdf.getPage(p);
+            var viewport = page.getViewport({ scale: 2.0 });
+            var cv = document.createElement('canvas');
+            cv.width = viewport.width;
+            cv.height = viewport.height;
+            await page.render({ canvasContext: cv.getContext('2d'), viewport: viewport }).promise;
+            var dataUrl = cv.toDataURL('image/jpeg', 0.9);
+            images.push({ mimeType: 'image/jpeg', data: dataUrl.split(',')[1] });
+          }
+          return images;
+        }
+
+        async function extractAnswerKeyWithGemini(inlineParts, spec, booklet) {
+          var apiKey = "";
+          var apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=" + apiKey;
+          var letters = getOptionLetters(spec.optionCount);
+          var subjectSummary = spec.subjects.map(function(s) {
+            return s.name + " (" + s.count + " soru)";
+          }).join(", ");
+
+          var prompt =
+            "Bu belgedeki/görseldeki sınav cevap anahtarını dikkatlice oku. " +
+            "İstenen kitapçık: " + booklet + " Kitapçığı (eğer belgede kitapçık ayrımı yoksa mevcut tek cevap anahtarını al). " +
+            "Sınav ders sırası ve soru sayıları: " + subjectSummary + " (Toplam " + spec.totalQ + " soru). " +
+            "Dikkat: Belgede her ders 1'den başlayarak numaralandırılmış olabilir (örneğin Türkçe 1-20, İnkılap 1-10, Din 1-10, İngilizce 1-10, Matematik 1-20, Fen 1-20). " +
+            "Bunları yukarıdaki ders sırasına göre 1'den " + spec.totalQ + "'e kadar ardışık tek bir dizi halinde birleştir. " +
+            "Geçerli şıklar yalnızca: " + letters.join(", ") + ". Okunamayan veya boş soru varsa boş string \"\" ver.";
+
+          var parts = [{ text: prompt }].concat(inlineParts.map(function(img) {
+            return { inlineData: { mimeType: img.mimeType, data: img.data } };
+          }));
+
+          var payload = {
+            contents: [{ role: "user", parts: parts }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: "OBJECT",
+                properties: {
+                  bookletFound: { type: "STRING" },
+                  answers: {
+                    type: "ARRAY",
+                    items: { type: "STRING" }
+                  }
+                },
+                required: ["answers"]
+              }
+            }
+          };
+
+          var delays = [1000, 2000, 4000];
+          var lastErr = null;
+          for (var attempt = 0; attempt <= delays.length; attempt++) {
+            try {
+              var resp = await fetch(apiUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+              });
+              if (!resp.ok) throw new Error("HTTP " + resp.status);
+              var data = await resp.json();
+              var jsonText = data && data.candidates && data.candidates[0] &&
+                data.candidates[0].content && data.candidates[0].content.parts &&
+                data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
+              if (!jsonText) throw new Error("Boş yanıt");
+              var parsed = JSON.parse(jsonText);
+              var rawArr = Array.isArray(parsed.answers) ? parsed.answers : [];
+              var cleanArr = new Array(spec.totalQ).fill('');
+              var count = 0;
+              for (var i = 0; i < spec.totalQ && i < rawArr.length; i++) {
+                var ch = String(rawArr[i] || '').trim().toUpperCase();
+                if (letters.indexOf(ch) !== -1) {
+                  cleanArr[i] = ch;
+                  count++;
+                }
+              }
+              return { answers: cleanArr, count: count };
+            } catch (err) {
+              lastErr = err;
+              if (attempt < delays.length) {
+                await new Promise(function(r) { setTimeout(r, delays[attempt]); });
+              }
+            }
+          }
+          throw lastErr || new Error("AI okuma başarısız");
+        }
+
+        async function extractTextFromPdfFile(file) {
+          if (!window.pdfjsLib) {
+            throw new Error('PDF okuyucu kütüphanesi yüklenemedi.');
+          }
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+          var arrayBuffer = await file.arrayBuffer();
+          var pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+          var fullText = '';
+
+          for (var p = 1; p <= pdf.numPages; p++) {
+            var page = await pdf.getPage(p);
+            var txtContent = await page.getTextContent();
+            var pageStr = txtContent.items.map(function(it) { return it.str; }).join(' ');
+            fullText += '\n' + pageStr;
+          }
+
+          if (fullText.replace(/\s+/g, '').length < 15 && window.Tesseract) {
+            var ocrText = '';
+            var maxPages = Math.min(pdf.numPages, 2);
+            for (var p2 = 1; p2 <= maxPages; p2++) {
+              var page2 = await pdf.getPage(p2);
+              var viewport = page2.getViewport({ scale: 2.0 });
+              var cv = document.createElement('canvas');
+              cv.width = viewport.width;
+              cv.height = viewport.height;
+              await page2.render({ canvasContext: cv.getContext('2d'), viewport: viewport }).promise;
+              var res = await window.Tesseract.recognize(cv, 'eng');
+              ocrText += '\n' + (res && res.data ? res.data.text : '');
+            }
+            return ocrText;
+          }
+          return fullText;
+        }
+
+        async function extractTextFromImageFile(file) {
+          if (!window.Tesseract) {
+            throw new Error('Görsel OCR motoru yüklenemedi.');
+          }
+          var url = URL.createObjectURL(file);
+          try {
+            var res = await window.Tesseract.recognize(url, 'eng');
+            return (res && res.data && res.data.text) ? res.data.text : '';
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+        }
+
+        document.getElementById('nt-key-file').addEventListener('change', async function(e) {
+          var file = e.target.files && e.target.files[0];
+          if (!file) return;
+          var statusEl = document.getElementById('nt-key-file-status');
+          var spec = getDraftTestSpec();
+          var bk = document.getElementById('nt-key-booklet').value || 'A';
+          var isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+
+          statusEl.textContent = '⏳ Cevap anahtarı analiz ediliyor, lütfen bekleyin...';
+          try {
+            var parsed = { answers: [], count: 0 };
+
+            // 1. Öncelik: Gemini Vision ile tablo/sütun/kitapçık yapısını akıllı okuma
+            try {
+              var inlineParts = [];
+              if (isPdf) {
+                inlineParts = await renderPdfPagesToBase64Images(file);
+              } else {
+                var b64 = await fileToBase64(file);
+                inlineParts = [{ mimeType: file.type || 'image/jpeg', data: b64 }];
+              }
+              if (inlineParts.length) {
+                parsed = await extractAnswerKeyWithGemini(inlineParts, spec, bk);
+              }
+            } catch (aiErr) {
+              // AI erişilemezse yerel metin/OCR ayrıştırıcıya düş
+            }
+
+            // 2. Yedek: Yerel PDF metni veya Tesseract OCR
+            if (!parsed.count) {
+              var extracted = isPdf ? await extractTextFromPdfFile(file) : await extractTextFromImageFile(file);
+              parsed = parseAnswerKeyFromText(extracted, spec);
+            }
+
+            if (parsed.count > 0) {
+              for (var i = 0; i < spec.totalQ; i++) {
+                if (parsed.answers[i]) {
+                  draftTestKeys[bk][i] = parsed.answers[i];
+                }
+              }
+              renderNewTestKeyEditor();
+              statusEl.textContent = '✅ ' + parsed.count + ' / ' + spec.totalQ + ' soru ' + bk + ' kitapçığına aktarıldı (' + file.name + ').';
+              showToast(parsed.count + ' cevap başarıyla yüklendi.');
+            } else {
+              statusEl.textContent = '⚠️ Dosyadan net cevap şıkkı bulunamadı. Daha net bir görsel/PDF deneyin veya metin yapıştırın.';
+              showToast('Cevap şıkları ayrıştırılamadı.');
+            }
+          } catch (err) {
+            statusEl.textContent = '❌ Okuma hatası: ' + (err && err.message ? err.message : 'Bilinmeyen hata');
+            showToast('Dosya okunurken hata oluştu.');
+          } finally {
+            e.target.value = '';
+          }
+        });
+
+        document.getElementById('btn-save-new-test').addEventListener('click', function() {
+          if (!state.activeClassId) {
+            showToast('Önce bir sınıf seçin.');
+            return;
+          }
+          var spec = getDraftTestSpec();
+          if (!spec.totalQ) {
+            showToast('En az 1 soru seçmelisiniz.');
+            return;
+          }
+          var nameVal = document.getElementById('new-test-name').value.trim();
+          var targetFormId = '';
+
+          if (spec.preset === 'lgs90') {
+            var existingLgs = state.forms.find(function(f) {
+              var q = (f.subjects || []).reduce(function(a, b) { return a + b.count; }, 0);
+              return q === 90 && f.layout === 'split' && (f.optionCount || 4) === 4;
+            });
+            if (existingLgs) {
+              targetFormId = existingLgs.id;
+            } else {
+              var newLgsForm = {
+                id: 'frm_lgs_' + Date.now(),
+                name: '90 Soruluk LGS Formu (Sözel & Sayısal)',
+                layout: 'split',
+                optionCount: 4,
+                perA4: 1,
+                subjects: spec.subjects
+              };
+              state.forms.unshift(newLgsForm);
+              targetFormId = newLgsForm.id;
+            }
+          } else if (spec.preset === 'saved') {
+            targetFormId = spec.formId || (state.forms[0] ? state.forms[0].id : '');
+          } else {
+            var customForm = {
+              id: 'frm_cst_' + Date.now(),
+              name: (nameVal || 'Özel Test') + ' Formu (' + spec.totalQ + ' Soru)',
+              layout: spec.layout,
+              optionCount: spec.optionCount,
+              perA4: 1,
+              subjects: spec.subjects
+            };
+            state.forms.unshift(customForm);
+            targetFormId = customForm.id;
+          }
+
+          var keyA = draftTestKeys.A.slice(0, spec.totalQ);
+          var keyB = draftTestKeys.B.slice(0, spec.totalQ);
+          while (keyA.length < spec.totalQ) keyA.push('');
+          while (keyB.length < spec.totalQ) keyB.push('');
+
+          var newTest = {
+            id: 'tst_' + Date.now(),
+            schoolId: state.activeSchoolId,
+            classId: state.activeClassId,
+            formId: targetFormId,
+            name: nameVal || (spec.preset === 'lgs90' ? 'LGS Deneme #' + (state.tests.length + 1) : 'Test #' + (state.tests.length + 1)),
+            keys: { A: keyA, B: keyB }
+          };
+
+          state.tests.unshift(newTest);
+          state.activeExamId = newTest.id;
+          hideNewTestPanel();
+          saveState();
+          renderAll();
+          showToast('Test ve cevap anahtarı oluşturuldu.');
+        });
+
+        document.getElementById('btn-go-scan').addEventListener('click', function() {
+          navigateTo('scan');
+        });
+
+        // Öğrenci ekleme
+        document.getElementById('stu-class-select').addEventListener('change', function() {
+          state.activeClassId = this.value;
+          saveState();
+          renderStudentsView();
+          renderTopBar();
+        });
+
+        document.getElementById('btn-add-student').addEventListener('click', function() {
+          var clsId = document.getElementById('stu-class-select').value;
+          if (!clsId) {
+            showToast('Önce bir sınıf oluşturun.');
+            return;
+          }
+          var noVal = document.getElementById('stu-no').value.trim();
+          var nameVal = document.getElementById('stu-name').value.trim();
+          if (!nameVal) {
+            showToast('Öğrenci adı girin.');
+            return;
+          }
+          state.activeClassId = clsId;
+          state.students.push({
+            id: 'stu_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+            schoolId: state.activeSchoolId,
+            classId: clsId,
+            no: noVal || '-',
+            name: nameVal
+          });
+          document.getElementById('stu-no').value = '';
+          document.getElementById('stu-name').value = '';
+          saveState();
+          renderAll();
+          showToast('Öğrenci eklendi.');
+        });
+
+        document.getElementById('btn-add-students-bulk').addEventListener('click', function() {
+          var clsId = document.getElementById('stu-class-select').value;
+          if (!clsId) {
+            showToast('Önce bir sınıf oluşturun.');
+            return;
+          }
+          var raw = document.getElementById('stu-bulk-text').value.trim();
+          if (!raw) {
+            showToast('Öğrenci bilgisi girin.');
+            return;
+          }
+          var parts = raw.split(/[;\n]+/);
+          var added = 0;
+          parts.forEach(function(line, idx) {
+            var clean = line.trim();
+            if (!clean) return;
+            var match = clean.match(/^(\d+)\s+(.+)$/);
+            var no = match ? match[1] : String(idx + 1);
+            var ad = match ? match[2].trim() : clean;
+            state.students.push({
+              id: 'stu_' + Date.now() + '_' + idx + '_' + Math.floor(Math.random() * 100),
+              schoolId: state.activeSchoolId,
+              classId: clsId,
+              no: no,
+              name: ad
+            });
+            added++;
+          });
+          if (added > 0) {
+            state.activeClassId = clsId;
+            document.getElementById('stu-bulk-text').value = '';
+            saveState();
+            renderAll();
+            showToast(added + ' öğrenci eklendi.');
+          }
+        });
+
+        // Sınıf ve okul ekleme
+        document.getElementById('btn-add-class').addEventListener('click', function() {
+          var nameVal = document.getElementById('new-class-name').value.trim();
+          if (!nameVal) {
+            showToast('Sınıf adı girin.');
+            return;
+          }
+          var newCls = {
+            id: 'cls_' + Date.now(),
+            schoolId: state.activeSchoolId,
+            name: nameVal
+          };
+          state.classes.push(newCls);
+          state.activeClassId = newCls.id;
+          document.getElementById('new-class-name').value = '';
+          saveState();
+          renderAll();
+          showToast(nameVal + ' sınıfı oluşturuldu.');
+        });
+
+        document.getElementById('btn-add-school').addEventListener('click', function() {
+          var nameVal = document.getElementById('new-school-name').value.trim();
+          if (!nameVal) {
+            showToast('Okul adı girin.');
+            return;
+          }
+          var newSch = {
+            id: 'sch_' + Date.now(),
+            name: nameVal
+          };
+          state.schools.push(newSch);
+          state.activeSchoolId = newSch.id;
+          state.activeClassId = '';
+          document.getElementById('new-school-name').value = '';
+          saveState();
+          renderAll();
+          showToast(nameVal + ' okulu eklendi.');
+        });
+
+        // Optik Formlar olayları
+        document.querySelectorAll('.form-q-inp').forEach(function(inp) {
+          inp.addEventListener('input', function() {
+            document.getElementById('form-title-inp').dataset.dirty = '1';
+            updateFormCountsOnly();
+          });
+        });
+
+        ['form-title-inp', 'form-layout-sel', 'form-options-sel', 'form-per-a4-sel'].forEach(function(id) {
+          var el = document.getElementById(id);
+          if (el) {
+            el.addEventListener('input', function() {
+              document.getElementById('form-title-inp').dataset.dirty = '1';
+              updateFormCountsOnly();
+            });
+            el.addEventListener('change', function() {
+              document.getElementById('form-title-inp').dataset.dirty = '1';
+              updateFormCountsOnly();
+            });
+          }
+        });
+
+        document.getElementById('btn-toggle-preview').addEventListener('click', function() {
+          var draft = readFormDraft();
+          if (!draft.total) {
+            showToast('En az 1 soru girin.');
+            return;
+          }
+          previewOpen = true;
+          var box = document.getElementById('form-preview-box');
+          box.classList.remove('hidden');
+          renderFormPreviewSheet(draft);
+          box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          showToast('Optik form önizlemesi açıldı.');
+        });
+
+        document.getElementById('btn-print-form').addEventListener('click', function() {
+          var draft = readFormDraft();
+          if (!draft.total) {
+            showToast('Önce en az 1 soru girin.');
+            return;
+          }
+          previewOpen = true;
+          document.getElementById('form-preview-box').classList.remove('hidden');
+          renderFormPreviewSheet(draft);
+          setTimeout(function() {
+            window.print();
+          }, 120);
+        });
+
+        document.getElementById('btn-download-form').addEventListener('click', function() {
+          var draft = readFormDraft();
+          if (!draft.total) {
+            showToast('Önce en az 1 soru girin.');
+            return;
+          }
+          previewOpen = true;
+          document.getElementById('form-preview-box').classList.remove('hidden');
+          renderFormPreviewSheet(draft);
+          downloadSinglePageA4Pdf(draft);
+        });
+
+        document.getElementById('btn-cancel-form-preview').addEventListener('click', function() {
+          previewOpen = false;
+          document.getElementById('form-preview-box').classList.add('hidden');
+          showToast('Önizlemeden vazgeçildi.');
+        });
+
+        document.getElementById('btn-cancel-form-edit').addEventListener('click', function() {
+          previewOpen = false;
+          document.getElementById('form-preview-box').classList.add('hidden');
+          document.getElementById('form-title-inp').dataset.dirty = '';
+          var activeTest = getTestById(state.activeExamId);
+          var activeForm = activeTest ? getFormById(activeTest.formId) : getFormById(null);
+          if (activeForm) loadDraftIntoEditor(activeForm);
+          showToast('Değişikliklerden vazgeçildi.');
+        });
+
+        document.getElementById('btn-confirm-form-use').addEventListener('click', function() {
+          var draft = readFormDraft();
+          if (!draft.total) {
+            showToast('En az 1 soru girin.');
+            return;
+          }
+          var newForm = {
+            id: 'frm_' + Date.now(),
+            name: draft.name,
+            layout: draft.layout,
+            optionCount: draft.optionCount,
+            perA4: draft.perA4,
+            subjects: draft.subjects
+          };
+          state.forms.unshift(newForm);
+          applyFormToActiveTest(newForm);
+        });
+
+        // Sınav Oku olayları
+        document.getElementById('scan-questions-grid').addEventListener('click', function(e) {
+          var btn = e.target.closest('.opt-btn');
+          if (!btn) return;
+          var qIdx = parseInt(btn.getAttribute('data-q'), 10);
+          var opt = btn.getAttribute('data-opt');
+          if (isNaN(qIdx)) return;
+          currentScanAnswers[qIdx] = (currentScanAnswers[qIdx] === opt) ? '' : opt;
+          renderScanView();
+        });
+
+        document.getElementById('btn-clear-answers').addEventListener('click', function() {
+          currentScanAnswers = currentScanAnswers.map(function() { return ''; });
+          renderScanView();
+        });
+
+        document.getElementById('btn-sample-read').addEventListener('click', function() {
+          var test = getTestById(state.activeExamId);
+          if (!test) {
+            showToast('Önce bir test seçin.');
+            return;
+          }
+          var form = getFormById(test.formId);
+          var letters = getOptionLetters(form ? form.optionCount : 4);
+          var totalQ = (form && form.subjects ? form.subjects : []).reduce(function(a, b) { return a + b.count; }, 0);
+          var keyArr = (test.keys && test.keys.A) || [];
+          currentScanAnswers = [];
+          for (var i = 0; i < totalQ; i++) {
+            var k = keyArr[i] || letters[0];
+            currentScanAnswers.push((i % 6 === 0) ? '' : k);
+          }
+          renderScanView();
+          showToast('Örnek cevaplar işaretlendi.');
+        });
+
+        document.getElementById('scan-file-input').addEventListener('change', function(e) {
+          var file = e.target.files && e.target.files[0];
+          if (!file) return;
+          stopLiveCamera();
+          manualAnchors = null;
+          var reader = new FileReader();
+          reader.onload = function(ev) {
+            var img = new Image();
+            img.onload = function() {
+              lastLoadedImage = img;
+              processFrameOnCanvas(img, img.width, img.height, true);
+            };
+            img.src = ev.target.result;
+          };
+          reader.readAsDataURL(file);
+        });
+
+        document.getElementById('btn-reset-corners').addEventListener('click', function() {
+          manualAnchors = null;
+          if (lastLoadedImage && !cameraStream) {
+            processFrameOnCanvas(lastLoadedImage, lastLoadedImage.width, lastLoadedImage.height, true);
+          } else {
+            showToast('6 hizalama noktası sıfırlandı.');
+          }
+        });
+
+        document.getElementById('btn-cam-start').addEventListener('click', startLiveCamera);
+        document.getElementById('btn-cam-stop').addEventListener('click', function() {
+          stopLiveCamera();
+          showToast('Kamera kapatıldı.');
+        });
+
+        document.getElementById('btn-cam-snap').addEventListener('click', function() {
+          var video = document.getElementById('scan-video');
+          if (cameraStream && video.readyState >= 2) {
+            processFrameOnCanvas(video, video.videoWidth, video.videoHeight, true);
+          } else if (lastLoadedImage) {
+            processFrameOnCanvas(lastLoadedImage, lastLoadedImage.width, lastLoadedImage.height, true);
+          } else {
+            showToast('Önce kamerayı açın veya fotoğraf seçin.');
+          }
+        });
+
+        document.getElementById('scan-threshold').addEventListener('input', function() {
+          document.getElementById('scan-thr-val').textContent = '%' + this.value;
+          if (lastLoadedImage && !cameraStream) {
+            processFrameOnCanvas(lastLoadedImage, lastLoadedImage.width, lastLoadedImage.height, true);
+          }
+        });
+
+        document.getElementById('btn-save-as-key').addEventListener('click', function() {
+          var test = getTestById(state.activeExamId);
+          if (!test) {
+            showToast('Aktif test bulunamadı.');
+            return;
+          }
+          var bk = document.getElementById('scan-booklet-select').value || 'A';
+          if (!test.keys) test.keys = { A: [], B: [] };
+          test.keys[bk] = currentScanAnswers.slice();
+          saveState();
+          renderSettingsView();
+          showToast('Okunan cevaplar ' + bk + ' kitapçığı anahtarı olarak kaydedildi.');
+        });
+
+        document.getElementById('btn-save-scan-result').addEventListener('click', function() {
+          var test = getTestById(state.activeExamId);
+          var stuSel = document.getElementById('scan-student-select');
+          var stuId = stuSel.value;
+          if (!test) {
+            showToast('Aktif test bulunamadı.');
+            return;
+          }
+          if (!stuId) {
+            showToast('Önce öğrenci seçin.');
+            return;
+          }
+          var form = getFormById(test.formId);
+          var bk = document.getElementById('scan-booklet-select').value || 'A';
+          var keyArr = (test.keys && test.keys[bk]) || [];
+          var evalRes = evaluateExamAnswers(form, currentScanAnswers, keyArr);
+
+          state.results = state.results.filter(function(r) {
+            return !(r.testId === test.id && r.studentId === stuId);
+          });
+          state.results.unshift({
+            id: 'res_' + Date.now(),
+            testId: test.id,
+            studentId: stuId,
+            verbalNet: evalRes.verbalNet,
+            numericNet: evalRes.numericNet,
+            totalNet: evalRes.totalNet,
+            score100: evalRes.score100
+          });
+
+          if (state.settings.autoNext !== false && stuSel.selectedIndex < stuSel.options.length - 1) {
+            stuSel.selectedIndex += 1;
+            currentScanAnswers = currentScanAnswers.map(function() { return ''; });
+          }
+
+          saveState();
+          renderScanView();
+          showToast('Sonuç kaydedildi (' + evalRes.totalNet + ' Net / ' + evalRes.score100 + ' Puan).');
+        });
+
+        document.getElementById('btn-export-csv').addEventListener('click', function() {
+          var test = getTestById(state.activeExamId);
+          if (!test) {
+            showToast('Aktif test yok.');
+            return;
+          }
+          var rows = state.results.filter(function(r) { return r.testId === test.id; });
+          if (!rows.length) {
+            showToast('Dışa aktarılacak sonuç yok.');
+            return;
+          }
+          var lines = ['No;Ad Soyad;Sozel Net;Sayisal Net;Toplam Net;Puan (100)'];
+          rows.forEach(function(r) {
+            var st = state.students.find(function(x) { return x.id === r.studentId; });
+            lines.push([
+              st ? st.no : '-',
+              st ? st.name : 'Bilinmeyen',
+              String(r.verbalNet).replace('.', ','),
+              String(r.numericNet).replace('.', ','),
+              String(r.totalNet).replace('.', ','),
+              String(r.score100 || 0).replace('.', ',')
+            ].join(';'));
+          });
+          var blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+          var csvFile = (test.name || 'sonuclar').replace(/[^a-z0-9ğüşıöç_-]+/gi, '_') + '.csv';
+          triggerCrossPlatformDownload(blob, csvFile, 'text/csv');
+          showToast('Sonuç listesi CSV olarak indirildi.');
+        });
+
+        // Ayarlar ve Cevap Anahtarı
+        document.getElementById('key-booklet-sel').addEventListener('change', renderSettingsView);
+
+        document.getElementById('key-editor-grid').addEventListener('click', function(e) {
+          var btn = e.target.closest('.opt-btn');
+          if (!btn) return;
+          var test = getTestById(state.activeExamId);
+          if (!test) return;
+          var bk = document.getElementById('key-booklet-sel').value || 'A';
+          if (!test.keys) test.keys = { A: [], B: [] };
+          if (!test.keys[bk]) test.keys[bk] = [];
+          var qIdx = parseInt(btn.getAttribute('data-kq'), 10);
+          var opt = btn.getAttribute('data-opt');
+          test.keys[bk][qIdx] = opt;
+          renderSettingsView();
+        });
+
+        document.getElementById('btn-save-key-editor').addEventListener('click', function() {
+          saveState();
+          showToast('Cevap anahtarı kaydedildi.');
+        });
+
+        document.getElementById('btn-save-settings').addEventListener('click', function() {
+          state.settings.wrongRule = parseInt(document.getElementById('set-wrong-rule').value, 10) || 0;
+          state.settings.autoNext = document.getElementById('set-auto-next').value === '1';
+          saveState();
+          showToast('Ayarlar kaydedildi.');
+        });
+
+        document.getElementById('btn-backup-json').addEventListener('click', function() {
+          var blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+          triggerCrossPlatformDownload(blob, 'optik_sistem_yedek.json', 'application/json');
+          showToast('Sistem yedeği indirildi.');
+        });
+
+        document.getElementById('btn-reset-demo').addEventListener('click', function() {
+          state = createDefaultState();
+          currentScanAnswers = [];
+          previewOpen = false;
+          saveState();
+          renderAll();
+          showToast('Veriler sıfırlandı.');
+        });
+
+        // Dinamik liste aksiyonları
+        document.addEventListener('click', function(e) {
+          var btn = e.target.closest('button[data-act]');
+          if (!btn) return;
+          var act = btn.getAttribute('data-act');
+          var id = btn.getAttribute('data-id');
+
+          if (act === 'select-test') {
+            state.activeExamId = id;
+            saveState();
+            renderAll();
+            showToast('Test seçildi.');
+          } else if (act === 'edit-test-key') {
+            state.activeExamId = id;
+            saveState();
+            navigateTo('settings');
+          } else if (act === 'open-scan-test') {
+            state.activeExamId = id;
+            currentScanAnswers = [];
+            saveState();
+            navigateTo('scan');
+          } else if (act === 'del-test') {
+            state.tests = state.tests.filter(function(t) { return t.id !== id; });
+            state.results = state.results.filter(function(r) { return r.testId !== id; });
+            ensureValidSelection();
+            saveState();
+            renderAll();
+            showToast('Test silindi.');
+          } else if (act === 'del-student') {
+            state.students = state.students.filter(function(s) { return s.id !== id; });
+            saveState();
+            renderAll();
+            showToast('Öğrenci silindi.');
+          } else if (act === 'select-class') {
+            state.activeClassId = id;
+            ensureValidSelection();
+            saveState();
+            renderAll();
+            showToast('Sınıf seçildi.');
+          } else if (act === 'del-class') {
+            state.classes = state.classes.filter(function(c) { return c.id !== id; });
+            state.students = state.students.filter(function(s) { return s.classId !== id; });
+            ensureValidSelection();
+            saveState();
+            renderAll();
+            showToast('Sınıf silindi.');
+          } else if (act === 'select-school') {
+            state.activeSchoolId = id;
+            state.activeClassId = '';
+            ensureValidSelection();
+            saveState();
+            renderAll();
+            showToast('Okul seçildi.');
+          } else if (act === 'del-school') {
+            if (state.schools.length <= 1) {
+              showToast('En az bir okul kalmalıdır.');
+              return;
+            }
+            state.schools = state.schools.filter(function(s) { return s.id !== id; });
+            state.classes = state.classes.filter(function(c) { return c.schoolId !== id; });
+            state.students = state.students.filter(function(st) { return st.schoolId !== id; });
+            state.tests = state.tests.filter(function(t) { return t.schoolId !== id; });
+            ensureValidSelection();
+            saveState();
+            renderAll();
+            showToast('Okul silindi.');
+          } else if (act === 'preview-saved-form') {
+            var frm = getFormById(id);
+            if (!frm) return;
+            document.getElementById('form-title-inp').dataset.dirty = '1';
+            loadDraftIntoEditor(frm);
+            previewOpen = true;
+            var pBox = document.getElementById('form-preview-box');
+            pBox.classList.remove('hidden');
+            renderFormPreviewSheet(readFormDraft());
+            pBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            showToast('Önizleme açıldı.');
+          } else if (act === 'use-form-test') {
+            var frm2 = getFormById(id);
+            if (frm2) applyFormToActiveTest(frm2);
+          } else if (act === 'del-saved-form') {
+            if (state.forms.length <= 1) {
+              showToast('En az bir optik form şablonu kalmalıdır.');
+              return;
+            }
+            state.forms = state.forms.filter(function(f) { return f.id !== id; });
+            var fallbackId = state.forms[0] ? state.forms[0].id : '';
+            state.tests.forEach(function(t) {
+              if (t.formId === id) t.formId = fallbackId;
+            });
+            saveState();
+            renderAll();
+            showToast('Optik form kaldırıldı.');
+          } else if (act === 'del-result') {
+            state.results = state.results.filter(function(r) { return r.id !== id; });
+            saveState();
+            renderScanView();
+            showToast('Sonuç silindi.');
+          }
+        });
+      }
+
+      bindEvents();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
