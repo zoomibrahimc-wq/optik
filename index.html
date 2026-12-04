@@ -2556,7 +2556,7 @@
         pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
 
         offsets[2] = bytePos;
-        pushStr('2 0 obj\n<< /Type /Pages /Kids [' + kidsRefs.join(' ') + '] /Count ' + pageCount + ' >>\nendobj\n');
+        pushStr('2 0 obj\n<< /Type /Pages /Kids [' + kidsRefs.join(' ') + '] /Count ' + pageCount + '] >>\nendobj\n');
 
         for (var pIdx = 0; pIdx < pageCount; pIdx++) {
           var pageObjNum = 3 + pIdx * 3;
@@ -3350,24 +3350,107 @@
             }
           }
 
-          function extractPairsMap(chunk) {
+          function extractOrderedPairs(chunk) {
+            var pairs = [];
             var map = {};
             var pairRegex = new RegExp('(?:^|[^0-9A-Z])(\\d{1,3})\\s*[\\-\\.\\)\\:\\/\\s]+\\s*([' + validSet + '])(?=$|[^0-9A-Z])', 'g');
             var m;
-            var hitCount = 0;
             while ((m = pairRegex.exec(chunk)) !== null) {
               var q = parseInt(m[1], 10);
               if (q >= 1 && q <= 120) {
+                pairs.push({ q: q, opt: m[2] });
                 if (!map[q]) map[q] = [];
                 map[q].push(m[2]);
-                hitCount++;
               }
             }
-            return { map: map, hitCount: hitCount };
+            return { pairs: pairs, map: map };
           }
 
           function parseChunkForSpec(chunk) {
             var res = new Array(spec.totalQ).fill('');
+            var extracted = extractOrderedPairs(chunk);
+            var pairs = extracted.pairs;
+            var map = extracted.map;
+
+            // 1. Sütun / tablo bazlı artan blokları ayır (Örn: 1..20 Türkçe, sonra tekrar 1..10 İnkılap, 1..10 Din, 1..10 İngilizce, 1..20 Mat, 1..20 Fen)
+            var blocks = [];
+            var curBlock = [];
+            var lastQ = 0;
+            pairs.forEach(function(p) {
+              if (p.q === 1 && lastQ >= 5) {
+                blocks.push(curBlock);
+                curBlock = [];
+              }
+              if (p.q >= lastQ || p.q === 1) {
+                curBlock.push(p);
+                lastQ = p.q;
+              }
+            });
+            if (curBlock.length) blocks.push(curBlock);
+
+            // Birden fazla 1'den başlayan blok varsa (sütunlu PDF tablosu) ders boyutlarına göre eşleştir
+            if (blocks.length >= 2) {
+              var cursor = 0;
+              var matchedBlocks = 0;
+              var blockCursor = 0;
+
+              // Eğer belgede hem sözel (4 blok) hem sayısal (2 blok) birlikteyse ve sadece sayısal isteniyorsa ilk 4 bloğu atla
+              var wantsOnlyNumeric = spec.subjects.every(function(s) { return s.group === 'numeric'; });
+              if (wantsOnlyNumeric && blocks.length >= 6) {
+                blockCursor = 4;
+              }
+
+              spec.subjects.forEach(function(sub) {
+                var blk = blocks[blockCursor] || null;
+                if (blk) {
+                  var blkMap = {};
+                  blk.forEach(function(item) {
+                    if (!blkMap[item.q]) blkMap[item.q] = item.opt;
+                  });
+                  for (var q = 1; q <= sub.count; q++) {
+                    if (blkMap[q]) {
+                      res[cursor + q - 1] = blkMap[q];
+                      matchedBlocks++;
+                    }
+                  }
+                  blockCursor++;
+                }
+                cursor += sub.count;
+              });
+
+              if (matchedBlocks >= Math.min(spec.totalQ, 25)) {
+                return { answers: res, count: matchedBlocks, mode: 'column-blocks' };
+              }
+            }
+
+            // 2. Aynı soru numarası tekrar ediyorsa (yatay satır okuması: 1 A 1 B 1 C 1 D ...)
+            res = new Array(spec.totalQ).fill('');
+            var isRepeatingNumbers = spec.subjects.length > 1 && map[1] && map[1].length >= 2;
+            if (isRepeatingNumbers) {
+              var subCursor = 0;
+              var matchedRep = 0;
+              var offsetIdx = 0;
+              var onlyNum = spec.subjects.every(function(s) { return s.group === 'numeric'; });
+              if (onlyNum && map[1].length >= 6) {
+                offsetIdx = 4;
+              }
+              spec.subjects.forEach(function(sub, sIdx) {
+                var colIdx = sIdx + offsetIdx;
+                for (var q = 1; q <= sub.count; q++) {
+                  if (map[q] && map[q][colIdx]) {
+                    res[subCursor + q - 1] = map[q][colIdx];
+                    matchedRep++;
+                  }
+                }
+                subCursor += sub.count;
+              });
+              if (matchedRep > 0) {
+                return { answers: res, count: matchedRep, mode: 'repeating-numbers' };
+              }
+            }
+
+            // 3. Ders başlıklarına göre bölerek eşleştir
+            res = new Array(spec.totalQ).fill('');
             var foundSections = [];
             spec.subjects.forEach(function(sub) {
               var kws = subjectKeywords[sub.code] || [];
@@ -3388,56 +3471,41 @@
             var orderedSections = Object.keys(uniqueByCode).map(function(k) { return uniqueByCode[k]; })
               .sort(function(a, b) { return a.pos - b.pos; });
 
-            var matchedTotal = 0;
             if (orderedSections.length >= 2) {
-              var cursor = 0;
+              var secCursor = 0;
+              var matchedSec = 0;
               spec.subjects.forEach(function(sub) {
                 var secIdx = orderedSections.findIndex(function(s) { return s.sub.code === sub.code; });
                 if (secIdx !== -1) {
                   var startPos = orderedSections[secIdx].pos;
                   var endPos = (secIdx + 1 < orderedSections.length) ? orderedSections[secIdx + 1].pos : chunk.length;
                   var subChunk = chunk.slice(startPos, endPos);
-                  var extracted = extractPairsMap(subChunk);
+                  var subEx = extractOrderedPairs(subChunk);
                   for (var q = 1; q <= sub.count; q++) {
-                    if (extracted.map[q] && extracted.map[q][0]) {
-                      res[cursor + q - 1] = extracted.map[q][0];
-                      matchedTotal++;
+                    if (subEx.map[q] && subEx.map[q][0]) {
+                      res[secCursor + q - 1] = subEx.map[q][0];
+                      matchedSec++;
                     }
                   }
                 }
-                cursor += sub.count;
+                secCursor += sub.count;
               });
-              if (matchedTotal > 0) {
-                return { answers: res, count: matchedTotal, mode: 'subject-split' };
+              if (matchedSec > 0) {
+                return { answers: res, count: matchedSec, mode: 'subject-split' };
               }
             }
 
-            var allPairs = extractPairsMap(chunk);
-            var isRestartingPerSubject = spec.subjects.length > 1 && allPairs.map[1] && allPairs.map[1].length >= 2;
-            if (isRestartingPerSubject) {
-              var subCursor = 0;
-              spec.subjects.forEach(function(sub, sIdx) {
-                for (var q = 1; q <= sub.count; q++) {
-                  if (allPairs.map[q] && allPairs.map[q][sIdx]) {
-                    res[subCursor + q - 1] = allPairs.map[q][sIdx];
-                    matchedTotal++;
-                  }
-                }
-                subCursor += sub.count;
-              });
-              if (matchedTotal > 0) {
-                return { answers: res, count: matchedTotal, mode: 'repeating-numbers' };
-              }
-            }
-
+            // 4. Doğrusal 1..N numaralı liste
+            res = new Array(spec.totalQ).fill('');
+            var matchedLin = 0;
             for (var qn = 1; qn <= spec.totalQ; qn++) {
-              if (allPairs.map[qn] && allPairs.map[qn][0]) {
-                res[qn - 1] = allPairs.map[qn][0];
-                matchedTotal++;
+              if (map[qn] && map[qn][0]) {
+                res[qn - 1] = map[qn][0];
+                matchedLin++;
               }
             }
 
-            if (matchedTotal < Math.min(5, spec.totalQ)) {
+            if (matchedLin < Math.min(5, spec.totalQ)) {
               var seqRegex = new RegExp('[' + validSet + ']{5,}', 'g');
               var seqMatches = chunk.match(seqRegex);
               if (seqMatches && seqMatches.length) {
@@ -3450,7 +3518,7 @@
                 return { answers: res, count: filled, mode: 'sequence' };
               }
             }
-            return { answers: res, count: matchedTotal, mode: 'linear' };
+            return { answers: res, count: matchedLin, mode: 'linear' };
           }
 
           var resA = parseChunkForSpec(bookletSections.A);
@@ -3611,7 +3679,19 @@
           for (var p = 1; p <= pdf.numPages; p++) {
             var page = await pdf.getPage(p);
             var txtContent = await page.getTextContent();
-            var pageStr = txtContent.items.map(function(it) { return it.str; }).join(' ');
+            // Sütunlu tablolarda her sütunu yukarıdan aşağıya doğru sırada birleştir
+            var items = txtContent.items.filter(function(it) { return it.str && it.str.trim(); }).map(function(it) {
+              return {
+                str: it.str.trim(),
+                x: Math.round(it.transform[4]),
+                y: Math.round(it.transform[5])
+              };
+            });
+            items.sort(function(a, b) {
+              if (Math.abs(a.x - b.x) > 38) return a.x - b.x;
+              return b.y - a.y;
+            });
+            var pageStr = items.map(function(it) { return it.str; }).join(' ');
             fullText += '\n' + pageStr;
           }
 
@@ -3671,9 +3751,12 @@
               }
             } catch (aiErr) {}
 
-            if (!parsed.count) {
+            if (parsed.count < spec.totalQ) {
               var extracted = isPdf ? await extractTextFromPdfFile(file) : await extractTextFromImageFile(file);
-              parsed = parseAnswerKeyFromText(extracted, spec, bk);
+              var fallbackParsed = parseAnswerKeyFromText(extracted, spec, bk);
+              if (fallbackParsed.count > parsed.count) {
+                parsed = fallbackParsed;
+              }
             }
 
             if (parsed.count > 0) {
