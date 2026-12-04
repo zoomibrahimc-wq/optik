@@ -1365,7 +1365,7 @@
       var manualAnchors = null; // [TL, TR, ML, MR, BL, BR]
       var draggingAnchorIdx = -1;
       var deferredInstallPrompt = null;
-
+      var anchorSmoothBuffer = null;
       window.addEventListener('beforeinstallprompt', function(e) {
         e.preventDefault();
         deferredInstallPrompt = e;
@@ -2724,65 +2724,152 @@
       }
 
       // 6 Nokta Hizalama Algılama: [0:SolÜst, 1:SağÜst, 2:SolOrta, 3:SağOrta, 4:SolAlt, 5:SağAlt]
+      // Yalnızca etrafı beyaz kağıtla çevrili gerçek siyah hizalama karelerini seçer (koyu masa arka planını eler)
       function detectSixAnchors(imageData, w, h) {
         var data = imageData.data;
-        var block = Math.max(8, Math.round(Math.min(w, h) * 0.026));
+        var lumMap = new Float32Array(w * h);
+        var minLum = 255, maxLum = 0;
 
-        function findDarkestInRegion(x0, y0, x1, y1, maxAllowedLum) {
-          var bestScore = 999999;
+        for (var i = 0, p = 0; i < data.length; i += 4, p++) {
+          var l = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+          lumMap[p] = l;
+          if (l < minLum) minLum = l;
+          if (l > maxLum) maxLum = l;
+        }
+
+        // Adaptif parlaklık eşikleri (ışık ortamına göre otomatik uyum)
+        var dynRange = Math.max(40, maxLum - minLum);
+        var darkThresh = minLum + dynRange * 0.34;
+        var paperThresh = minLum + dynRange * 0.56;
+
+        // 1. Beyaz kağıt sınır kutusunu (bounding box) bul ki koyu ahşap masa dışarıda kalsın
+        var pMinX = w, pMaxX = 0, pMinY = h, pMaxY = 0, paperPx = 0;
+        for (var py = 6; py < h - 6; py += 3) {
+          for (var px = 6; px < w - 6; px += 3) {
+            if (lumMap[py * w + px] > paperThresh) {
+              paperPx++;
+              if (px < pMinX) pMinX = px;
+              if (px > pMaxX) pMaxX = px;
+              if (py < pMinY) pMinY = py;
+              if (py > pMaxY) pMaxY = py;
+            }
+          }
+        }
+
+        if (paperPx < (w * h) / 45 || (pMaxX - pMinX) < w * 0.32 || (pMaxY - pMinY) < h * 0.32) {
+          pMinX = 8; pMaxX = w - 8; pMinY = 8; pMaxY = h - 8;
+        } else {
+          pMinX = Math.max(4, pMinX - 8);
+          pMaxX = Math.min(w - 4, pMaxX + 8);
+          pMinY = Math.max(4, pMinY - 8);
+          pMaxY = Math.min(h - 4, pMaxY + 8);
+        }
+
+        var pw = pMaxX - pMinX;
+        var ph = pMaxY - pMinY;
+        var r = Math.max(4, Math.round(Math.min(pw, ph) * 0.013));
+        var halo = Math.max(r + 6, Math.round(r * 2.4));
+
+        // Merkezi koyu (kare) ve hemen çevresi açık renk (beyaz kağıt) olan noktayı puanla
+        function findFiducialSquare(x0, y0, x1, y1) {
+          var bestScore = -99999;
           var bestPt = null;
-          for (var y = y0; y <= y1; y += 3) {
-            for (var x = x0; x <= x1; x += 3) {
-              var sum = 0;
-              var cnt = 0;
-              for (var dy = 0; dy < block; dy += 2) {
-                for (var dx = 0; dx < block; dx += 2) {
-                  var idx = ((y + dy) * w + (x + dx)) * 4;
-                  var lum = data[idx] * 0.299 + data[idx + 1] * 0.587 + data[idx + 2] * 0.114;
-                  sum += lum;
-                  cnt++;
+          var sx0 = Math.max(halo + 2, Math.floor(x0));
+          var sy0 = Math.max(halo + 2, Math.floor(y0));
+          var sx1 = Math.min(w - halo - 3, Math.floor(x1));
+          var sy1 = Math.min(h - halo - 3, Math.floor(y1));
+
+          for (var y = sy0; y <= sy1; y += 2) {
+            for (var x = sx0; x <= sx1; x += 2) {
+              var cLum = lumMap[y * w + x];
+              if (cLum > darkThresh) continue;
+
+              // İç kare koyuluğu (5x5 örnekleme)
+              var inSum = 0, inCnt = 0;
+              for (var dy = -r; dy <= r; dy += Math.max(1, Math.floor(r / 2))) {
+                for (var dx = -r; dx <= r; dx += Math.max(1, Math.floor(r / 2))) {
+                  inSum += lumMap[(y + dy) * w + (x + dx)];
+                  inCnt++;
                 }
               }
-              var avg = sum / cnt;
-              if (avg < bestScore) {
-                bestScore = avg;
-                bestPt = { x: x + block * 0.5, y: y + block * 0.5 };
+              var inAvg = inSum / inCnt;
+              if (inAvg > darkThresh) continue;
+
+              // Çevresindeki 8 halka noktası beyaz kağıt üzerinde olmalı (masa/gölge elenir)
+              var ringVals = [
+                lumMap[(y - halo) * w + x],
+                lumMap[(y + halo) * w + x],
+                lumMap[y * w + (x - halo)],
+                lumMap[y * w + (x + halo)],
+                lumMap[(y - halo) * w + (x - halo)],
+                lumMap[(y - halo) * w + (x + halo)],
+                lumMap[(y + halo) * w + (x - halo)],
+                lumMap[(y + halo) * w + (x + halo)]
+              ];
+              var brightNeighbors = 0;
+              var ringSum = 0;
+              for (var k = 0; k < 8; k++) {
+                ringSum += ringVals[k];
+                if (ringVals[k] > paperThresh) brightNeighbors++;
+              }
+              // En az 4 komşusu beyaz kağıt parlaklığında olmalı
+              if (brightNeighbors < 4) continue;
+
+              var ringAvg = ringSum / 8;
+              var contrast = ringAvg - inAvg;
+              if (contrast > bestScore) {
+                bestScore = contrast;
+                bestPt = { x: x, y: y };
               }
             }
           }
-          if (!bestPt || bestScore > maxAllowedLum) return null;
-          return bestPt;
+          return bestScore > 28 ? bestPt : null;
         }
 
-        var tl = findDarkestInRegion(4, 4, Math.floor(w * 0.26), Math.floor(h * 0.26), 100);
-        var tr = findDarkestInRegion(Math.floor(w * 0.74), 4, w - block - 4, Math.floor(h * 0.26), 100);
-        var bl = findDarkestInRegion(4, Math.floor(h * 0.74), Math.floor(w * 0.26), h - block - 4, 100);
-        var br = findDarkestInRegion(Math.floor(w * 0.74), Math.floor(h * 0.74), w - block - 4, h - block - 4, 100);
+        // 4 Dış Köşeyi yalnızca kağıt sınırları içindeki köşe bölgelerinde ara
+        var tl = findFiducialSquare(pMinX, pMinY, pMinX + pw * 0.30, pMinY + ph * 0.25);
+        var tr = findFiducialSquare(pMaxX - pw * 0.30, pMinY, pMaxX, pMinY + ph * 0.25);
+        var bl = findFiducialSquare(pMinX, pMaxY - ph * 0.25, pMinX + pw * 0.30, pMaxY);
+        var br = findFiducialSquare(pMaxX - pw * 0.30, pMaxY - ph * 0.25, pMaxX, pMaxY);
+
         if (!tl || !tr || !bl || !br) return null;
 
+        // Geometri doğrulaması: Üst ve alt kenar genişlikleri makul olmalı
+        var topW = Math.hypot(tr.x - tl.x, tr.y - tl.y);
+        var botW = Math.hypot(br.x - bl.x, br.y - bl.y);
+        var leftH = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+        var rightH = Math.hypot(br.x - tr.x, br.y - tr.y);
+        if (topW < pw * 0.45 || botW < pw * 0.45 || leftH < ph * 0.45 || rightH < ph * 0.45) {
+          return null;
+        }
+
+        // Ortadaki 2 hizalama karesini doğrudan [TL-BL] ve [TR-BR] kenar doğrularının tam ortası çevresinde ara
         var estMlX = (tl.x + bl.x) * 0.5;
         var estMlY = (tl.y + bl.y) * 0.5;
         var estMrX = (tr.x + br.x) * 0.5;
         var estMrY = (tr.y + br.y) * 0.5;
-        var searchR = Math.max(24, Math.round(Math.min(w, h) * 0.08));
+        var midTolX = Math.max(16, Math.round(pw * 0.06));
+        var midTolY = Math.max(22, Math.round(ph * 0.08));
 
-        var ml = findDarkestInRegion(
-          Math.max(4, Math.floor(estMlX - searchR)),
-          Math.max(4, Math.floor(estMlY - searchR)),
-          Math.min(w - block - 4, Math.floor(estMlX + searchR)),
-          Math.min(h - block - 4, Math.floor(estMlY + searchR)),
-          105
-        ) || { x: estMlX, y: estMlY };
+        var ml = findFiducialSquare(estMlX - midTolX, estMlY - midTolY, estMlX + midTolX, estMlY + midTolY) || { x: estMlX, y: estMlY };
+        var mr = findFiducialSquare(estMrX - midTolX, estMrY - midTolY, estMrX + midTolX, estMrY + midTolY) || { x: estMrX, y: estMrY };
 
-        var mr = findDarkestInRegion(
-          Math.max(4, Math.floor(estMrX - searchR)),
-          Math.max(4, Math.floor(estMrY - searchR)),
-          Math.min(w - block - 4, Math.floor(estMrX + searchR)),
-          Math.min(h - block - 4, Math.floor(estMrY + searchR)),
-          105
-        ) || { x: estMrX, y: estMrY };
+        var rawAnchors = [tl, tr, ml, mr, bl, br];
 
-        return [tl, tr, ml, mr, bl, br];
+        // Canlı kamerada titremeyi önlemek için yumuşatma filtresi
+        if (cameraStream && anchorSmoothBuffer && anchorSmoothBuffer.length === 6) {
+          var jump = Math.hypot(rawAnchors[0].x - anchorSmoothBuffer[0].x, rawAnchors[0].y - anchorSmoothBuffer[0].y);
+          if (jump < 45) {
+            for (var s = 0; s < 6; s++) {
+              rawAnchors[s] = {
+                x: anchorSmoothBuffer[s].x * 0.65 + rawAnchors[s].x * 0.35,
+                y: anchorSmoothBuffer[s].y * 0.65 + rawAnchors[s].y * 0.35
+              };
+            }
+          }
+        }
+        anchorSmoothBuffer = rawAnchors.map(function(pt) { return { x: pt.x, y: pt.y }; });
+        return rawAnchors;
       }
 
       function bilinearSampleLum(data, w, h, x, y) {
@@ -2979,9 +3066,10 @@
             }
           }
         } else {
+          anchorSmoothBuffer = null;
           if (pill) pill.textContent = '6 siyah hizalama karesini kadraja alın...';
           if (forceRead) {
-            var padX = Math.round(cv.width * 0.12);
+            var padX = Math.round(cv.width * 0.14);
             var padY = Math.round(cv.height * 0.08);
             var midY = Math.round(cv.height * 0.5);
             manualAnchors = [
@@ -4276,7 +4364,19 @@
         document.getElementById('btn-cam-snap').addEventListener('click', function() {
           var video = document.getElementById('scan-video');
           if (cameraStream && video.readyState >= 2) {
-            processFrameOnCanvas(video, video.videoWidth, video.videoHeight, true);
+            // Canlı kamera karesini yüksek çözünürlüklü görüntü olarak yakala ve dondur
+            var snapCv = document.createElement('canvas');
+            snapCv.width = video.videoWidth || 1280;
+            snapCv.height = video.videoHeight || 960;
+            snapCv.getContext('2d').drawImage(video, 0, 0, snapCv.width, snapCv.height);
+            var snapImg = new Image();
+            snapImg.onload = function() {
+              stopLiveCamera();
+              manualAnchors = null;
+              lastLoadedImage = snapImg;
+              processFrameOnCanvas(snapImg, snapImg.width, snapImg.height, true);
+            };
+            snapImg.src = snapCv.toDataURL('image/jpeg', 0.95);
           } else if (lastLoadedImage) {
             processFrameOnCanvas(lastLoadedImage, lastLoadedImage.width, lastLoadedImage.height, true);
           } else {
