@@ -3328,212 +3328,138 @@
             .replace(/İ/g, 'I').replace(/Ş/g, 'S').replace(/Ğ/g, 'G')
             .replace(/Ü/g, 'U').replace(/Ö/g, 'O').replace(/Ç/g, 'C');
 
-          var subjectKeywords = {
-            TR: ['TURKCE', 'SOZEL BOLUM TURKCE'],
-            INK: ['INKILAP', 'T.C.', 'TC INKILAP', 'ATATURKCULUK'],
-            DIN: ['DIN KULTURU', 'DIN', 'AHLAK BILGISI'],
-            ING: ['INGILIZCE', 'YABANCI DIL'],
-            MAT: ['MATEMATIK', 'SAYISAL BOLUM MATEMATIK'],
-            FEN: ['FEN BILIMLERI', 'FEN']
-          };
-
-          var bookletSections = { A: cleanText, B: cleanText };
+          // Kitapçık bölümünü ayır: Sadece seçili olan (A veya B) kitapçığı al
+          var sectionText = cleanText;
           var idxA = cleanText.search(/(?:^|\n|\s)A\s*KITAPCI/);
           var idxB = cleanText.search(/(?:^|\n|\s)B\s*KITAPCI/);
           if (idxA !== -1 && idxB !== -1) {
-            if (idxA < idxB) {
-              bookletSections.A = cleanText.slice(idxA, idxB);
-              bookletSections.B = cleanText.slice(idxB);
+            if (targetBooklet === 'B') {
+              sectionText = idxB > idxA ? cleanText.slice(idxB) : cleanText.slice(idxB, idxA);
             } else {
-              bookletSections.B = cleanText.slice(idxB, idxA);
-              bookletSections.A = cleanText.slice(idxA);
+              sectionText = idxA < idxB ? cleanText.slice(idxA, idxB) : cleanText.slice(idxA);
             }
           }
 
-          function extractOrderedPairs(chunk) {
-            var pairs = [];
-            var map = {};
-            var pairRegex = new RegExp('(?:^|[^0-9A-Z])(\\d{1,3})\\s*[\\-\\.\\)\\:\\/\\s]+\\s*([' + validSet + '])(?=$|[^0-9A-Z])', 'g');
-            var m;
-            while ((m = pairRegex.exec(chunk)) !== null) {
-              var q = parseInt(m[1], 10);
-              if (q >= 1 && q <= 120) {
-                pairs.push({ q: q, opt: m[2] });
-                if (!map[q]) map[q] = [];
-                map[q].push(m[2]);
-              }
+          // Tüm (soruNo, şık) çiftlerini çıkar
+          var pairs = [];
+          var map = {};
+          var pairRegex = new RegExp('(?:^|[^0-9A-Z])(\\d{1,3})\\s*[\\-\\.\\)\\:\\/\\s]*\\s*([' + validSet + '])(?=$|[^0-9A-Z])', 'g');
+          var m;
+          while ((m = pairRegex.exec(sectionText)) !== null) {
+            var q = parseInt(m[1], 10);
+            if (q >= 1 && q <= 120) {
+              pairs.push({ q: q, opt: m[2] });
+              if (!map[q]) map[q] = [];
+              map[q].push(m[2]);
             }
-            return { pairs: pairs, map: map };
           }
 
-          function parseChunkForSpec(chunk) {
-            var res = new Array(spec.totalQ).fill('');
-            var extracted = extractOrderedPairs(chunk);
-            var pairs = extracted.pairs;
-            var map = extracted.map;
+          var wantsOnlyNumeric = spec.subjects.every(function(s) { return s.group === 'numeric'; });
+          var wantsOnlyVerbal = spec.subjects.every(function(s) { return s.group === 'verbal'; });
 
-            // 1. Sütun / tablo bazlı artan blokları ayır (Örn: 1..20 Türkçe, sonra tekrar 1..10 İnkılap, 1..10 Din, 1..10 İngilizce, 1..20 Mat, 1..20 Fen)
-            var blocks = [];
-            var curBlock = [];
-            var lastQ = 0;
-            pairs.forEach(function(p) {
-              if (p.q === 1 && lastQ >= 5) {
-                blocks.push(curBlock);
-                curBlock = [];
-              }
-              if (p.q >= lastQ || p.q === 1) {
-                curBlock.push(p);
-                lastQ = p.q;
-              }
-            });
-            if (curBlock.length) blocks.push(curBlock);
-
-            // Birden fazla 1'den başlayan blok varsa (sütunlu PDF tablosu) ders boyutlarına göre eşleştir
-            if (blocks.length >= 2) {
-              var cursor = 0;
-              var matchedBlocks = 0;
-              var blockCursor = 0;
-
-              // Eğer belgede hem sözel (4 blok) hem sayısal (2 blok) birlikteyse ve sadece sayısal isteniyorsa ilk 4 bloğu atla
-              var wantsOnlyNumeric = spec.subjects.every(function(s) { return s.group === 'numeric'; });
-              if (wantsOnlyNumeric && blocks.length >= 6) {
-                blockCursor = 4;
-              }
-
-              spec.subjects.forEach(function(sub) {
-                var blk = blocks[blockCursor] || null;
-                if (blk) {
-                  var blkMap = {};
-                  blk.forEach(function(item) {
-                    if (!blkMap[item.q]) blkMap[item.q] = item.opt;
-                  });
-                  for (var q = 1; q <= sub.count; q++) {
-                    if (blkMap[q]) {
-                      res[cursor + q - 1] = blkMap[q];
-                      matchedBlocks++;
-                    }
-                  }
-                  blockCursor++;
-                }
-                cursor += sub.count;
-              });
-
-              if (matchedBlocks >= Math.min(spec.totalQ, 25)) {
-                return { answers: res, count: matchedBlocks, mode: 'column-blocks' };
-              }
+          // YÖNTEM 1: Sütun bazlı bloklar (1..20 Türkçe, 1..10 İnkılap, 1..10 Din, 1..10 İngilizce, 1..20 Mat, 1..20 Fen)
+          var blocks = [];
+          var curBlock = [];
+          var lastQ = 0;
+          pairs.forEach(function(p) {
+            if (p.q === 1 && lastQ >= 5) {
+              blocks.push(curBlock);
+              curBlock = [];
             }
-
-            // 2. Aynı soru numarası tekrar ediyorsa (yatay satır okuması: 1 A 1 B 1 C 1 D ...)
-            res = new Array(spec.totalQ).fill('');
-            var isRepeatingNumbers = spec.subjects.length > 1 && map[1] && map[1].length >= 2;
-            if (isRepeatingNumbers) {
-              var subCursor = 0;
-              var matchedRep = 0;
-              var offsetIdx = 0;
-              var onlyNum = spec.subjects.every(function(s) { return s.group === 'numeric'; });
-              if (onlyNum && map[1].length >= 6) {
-                offsetIdx = 4;
-              }
-              spec.subjects.forEach(function(sub, sIdx) {
-                var colIdx = sIdx + offsetIdx;
-                for (var q = 1; q <= sub.count; q++) {
-                  if (map[q] && map[q][colIdx]) {
-                    res[subCursor + q - 1] = map[q][colIdx];
-                    matchedRep++;
-                  }
-                }
-                subCursor += sub.count;
-              });
-              if (matchedRep > 0) {
-                return { answers: res, count: matchedRep, mode: 'repeating-numbers' };
-              }
+            if (p.q >= lastQ || p.q === 1) {
+              curBlock.push(p);
+              lastQ = p.q;
             }
+          });
+          if (curBlock.length) blocks.push(curBlock);
 
-            // 3. Ders başlıklarına göre bölerek eşleştir
-            res = new Array(spec.totalQ).fill('');
-            var foundSections = [];
+          if (blocks.length >= 2) {
+            var resBlk = new Array(spec.totalQ).fill('');
+            var matchedBlk = 0;
+            var blockOffset = 0;
+            // Belgede hem Sözel (4 blok) hem Sayısal (2 blok) varsa ve sadece Sayısal isteniyorsa ilk 4 bloğu atla
+            if (wantsOnlyNumeric && blocks.length >= 6) {
+              blockOffset = 4;
+            }
+            var cursorBlk = 0;
             spec.subjects.forEach(function(sub) {
-              var kws = subjectKeywords[sub.code] || [];
-              kws.forEach(function(kw) {
-                var pos = chunk.indexOf(kw);
-                if (pos !== -1) {
-                  foundSections.push({ sub: sub, pos: pos });
-                }
-              });
-            });
-
-            var uniqueByCode = {};
-            foundSections.forEach(function(item) {
-              if (!uniqueByCode[item.sub.code] || item.pos < uniqueByCode[item.sub.code].pos) {
-                uniqueByCode[item.sub.code] = item;
-              }
-            });
-            var orderedSections = Object.keys(uniqueByCode).map(function(k) { return uniqueByCode[k]; })
-              .sort(function(a, b) { return a.pos - b.pos; });
-
-            if (orderedSections.length >= 2) {
-              var secCursor = 0;
-              var matchedSec = 0;
-              spec.subjects.forEach(function(sub) {
-                var secIdx = orderedSections.findIndex(function(s) { return s.sub.code === sub.code; });
-                if (secIdx !== -1) {
-                  var startPos = orderedSections[secIdx].pos;
-                  var endPos = (secIdx + 1 < orderedSections.length) ? orderedSections[secIdx + 1].pos : chunk.length;
-                  var subChunk = chunk.slice(startPos, endPos);
-                  var subEx = extractOrderedPairs(subChunk);
-                  for (var q = 1; q <= sub.count; q++) {
-                    if (subEx.map[q] && subEx.map[q][0]) {
-                      res[secCursor + q - 1] = subEx.map[q][0];
-                      matchedSec++;
-                    }
+              var blk = blocks[blockOffset] || null;
+              if (blk) {
+                var blkMap = {};
+                blk.forEach(function(item) {
+                  if (!blkMap[item.q]) blkMap[item.q] = item.opt;
+                });
+                for (var q = 1; q <= sub.count; q++) {
+                  if (blkMap[q]) {
+                    resBlk[cursorBlk + q - 1] = blkMap[q];
+                    matchedBlk++;
                   }
                 }
-                secCursor += sub.count;
-              });
-              if (matchedSec > 0) {
-                return { answers: res, count: matchedSec, mode: 'subject-split' };
+                blockOffset++;
               }
+              cursorBlk += sub.count;
+            });
+            if (matchedBlk >= Math.min(spec.totalQ, 25)) {
+              return { answers: resBlk, count: matchedBlk };
             }
-
-            // 4. Doğrusal 1..N numaralı liste
-            res = new Array(spec.totalQ).fill('');
-            var matchedLin = 0;
-            for (var qn = 1; qn <= spec.totalQ; qn++) {
-              if (map[qn] && map[qn][0]) {
-                res[qn - 1] = map[qn][0];
-                matchedLin++;
-              }
-            }
-
-            if (matchedLin < Math.min(5, spec.totalQ)) {
-              var seqRegex = new RegExp('[' + validSet + ']{5,}', 'g');
-              var seqMatches = chunk.match(seqRegex);
-              if (seqMatches && seqMatches.length) {
-                var combined = seqMatches.join('');
-                var filled = 0;
-                for (var i = 0; i < spec.totalQ && i < combined.length; i++) {
-                  res[i] = combined[i];
-                  filled++;
-                }
-                return { answers: res, count: filled, mode: 'sequence' };
-              }
-            }
-            return { answers: res, count: matchedLin, mode: 'linear' };
           }
 
-          var resA = parseChunkForSpec(bookletSections.A);
-          var resB = (idxA !== -1 && idxB !== -1) ? parseChunkForSpec(bookletSections.B) : { answers: [], count: 0 };
-          var primary = targetBooklet === 'B' ? (resB.count ? resB : resA) : resA;
+          // YÖNTEM 2: Yatay satır okuma (1 A 1 B 1 C 1 D 1 A 1 B ... her soru numarası sütun sayısı kadar tekrar eder)
+          if (spec.subjects.length > 1 && map[1] && map[1].length >= 2) {
+            var resRow = new Array(spec.totalQ).fill('');
+            var matchedRow = 0;
+            var colOffset = 0;
+            // Sözel 4 sütun + Sayısal 2 sütun = 6 sütunlu tabloda sadece Sayısal seçildiyse ilk 4 sütunu atla
+            if (wantsOnlyNumeric && map[1].length >= 6) {
+              colOffset = 4;
+            }
+            var cursorRow = 0;
+            spec.subjects.forEach(function(sub, sIdx) {
+              var colIdx = sIdx + colOffset;
+              for (var q = 1; q <= sub.count; q++) {
+                if (map[q] && map[q][colIdx]) {
+                  resRow[cursorRow + q - 1] = map[q][colIdx];
+                  matchedRow++;
+                }
+              }
+              cursorRow += sub.count;
+            });
+            if (matchedRow >= Math.min(spec.totalQ, 20)) {
+              return { answers: resRow, count: matchedRow };
+            }
+          }
 
-          return {
-            answers: primary.answers,
-            count: primary.count,
-            A: resA.answers,
-            countA: resA.count,
-            B: resB.answers,
-            countB: resB.count,
-            hasBothBooklets: idxA !== -1 && idxB !== -1 && resA.count > 0 && resB.count > 0
-          };
+          // YÖNTEM 3: Doğrusal 1..N numaralı liste (1-20 Türkçe, 21-30 İnkılap... veya 1..90)
+          var resLin = new Array(spec.totalQ).fill('');
+          var matchedLin = 0;
+          var linStart = (wantsOnlyNumeric && map[51]) ? 51 : 1;
+          for (var i = 0; i < spec.totalQ; i++) {
+            var qNum = linStart + i;
+            if (map[qNum] && map[qNum][0]) {
+              resLin[i] = map[qNum][0];
+              matchedLin++;
+            }
+          }
+          if (matchedLin >= Math.min(5, spec.totalQ)) {
+            return { answers: resLin, count: matchedLin };
+          }
+
+          // YÖNTEM 4: Ardışık harf dizisi (ABCD...)
+          var seqRegex = new RegExp('[' + validSet + ']{5,}', 'g');
+          var seqMatches = sectionText.match(seqRegex);
+          if (seqMatches && seqMatches.length) {
+            var combined = seqMatches.join('');
+            var startIdx = (wantsOnlyNumeric && combined.length >= 90) ? 50 : 0;
+            var resSeq = new Array(spec.totalQ).fill('');
+            var filled = 0;
+            for (var k = 0; k < spec.totalQ && (startIdx + k) < combined.length; k++) {
+              resSeq[k] = combined[startIdx + k];
+              filled++;
+            }
+            return { answers: resSeq, count: filled };
+          }
+
+          return { answers: new Array(spec.totalQ).fill(''), count: 0 };
         }
 
         function fileToBase64(file) {
@@ -3679,7 +3605,6 @@
           for (var p = 1; p <= pdf.numPages; p++) {
             var page = await pdf.getPage(p);
             var txtContent = await page.getTextContent();
-            // Sütunlu tablolarda her sütunu yukarıdan aşağıya doğru sırada birleştir
             var items = txtContent.items.filter(function(it) { return it.str && it.str.trim(); }).map(function(it) {
               return {
                 str: it.str.trim(),
@@ -3687,12 +3612,27 @@
                 y: Math.round(it.transform[5])
               };
             });
+
+            // Satır bazlı (yukarıdan aşağıya, aynı satırda soldan sağa) standart sıralama — PC ve Mobilde birebir aynı çıktı verir
             items.sort(function(a, b) {
-              if (Math.abs(a.x - b.x) > 38) return a.x - b.x;
-              return b.y - a.y;
+              if (Math.abs(a.y - b.y) > 6) return b.y - a.y;
+              return a.x - b.x;
             });
-            var pageStr = items.map(function(it) { return it.str; }).join(' ');
-            fullText += '\n' + pageStr;
+
+            var lines = [];
+            var curLine = [];
+            var lastY = null;
+            items.forEach(function(it) {
+              if (lastY === null || Math.abs(it.y - lastY) <= 6) {
+                curLine.push(it.str);
+              } else {
+                lines.push(curLine.join(' '));
+                curLine = [it.str];
+              }
+              lastY = it.y;
+            });
+            if (curLine.length) lines.push(curLine.join(' '));
+            fullText += '\n' + lines.join('\n');
           }
 
           if (fullText.replace(/\s+/g, '').length < 15 && window.Tesseract) {
@@ -3734,58 +3674,50 @@
           var bk = document.getElementById('nt-key-booklet').value || 'A';
           var isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 
-          statusEl.textContent = '⏳ Cevap anahtarı soru sayısı (' + spec.totalQ + ') ve kitapçığa göre analiz ediliyor...';
+          statusEl.textContent = '⏳ Yalnızca ' + bk + ' kitapçığı (' + spec.totalQ + ' soru) okunuyor...';
           try {
-            var parsed = { answers: [], count: 0, countA: 0, countB: 0, hasBothBooklets: false };
+            var parsed = { answers: [], count: 0 };
 
+            // 1. Yerel PDF / OCR metin çıkarıcı (PC ve Mobilde aynı deterministik sonucu verir)
             try {
-              var inlineParts = [];
-              if (isPdf) {
-                inlineParts = await renderPdfPagesToBase64Images(file);
-              } else {
-                var b64 = await fileToBase64(file);
-                inlineParts = [{ mimeType: file.type || 'image/jpeg', data: b64 }];
-              }
-              if (inlineParts.length) {
-                parsed = await extractAnswerKeyWithGemini(inlineParts, spec, bk);
-              }
-            } catch (aiErr) {}
-
-            if (parsed.count < spec.totalQ) {
               var extracted = isPdf ? await extractTextFromPdfFile(file) : await extractTextFromImageFile(file);
-              var fallbackParsed = parseAnswerKeyFromText(extracted, spec, bk);
-              if (fallbackParsed.count > parsed.count) {
-                parsed = fallbackParsed;
-              }
-            }
+              parsed = parseAnswerKeyFromText(extracted, spec, bk);
+            } catch (localErr) {}
 
-            if (parsed.count > 0) {
-              if (parsed.hasBothBooklets) {
-                for (var i = 0; i < spec.totalQ; i++) {
-                  if (parsed.A[i]) draftTestKeys.A[i] = parsed.A[i];
-                  if (parsed.B[i]) draftTestKeys.B[i] = parsed.B[i];
+            // 2. Eğer taranmış görsel ise ve yerel okuyucu eksik kaldıysa AI Vision yedeğini kullan
+            if (parsed.count < spec.totalQ) {
+              try {
+                var inlineParts = [];
+                if (isPdf) {
+                  inlineParts = await renderPdfPagesToBase64Images(file);
+                } else {
+                  var b64 = await fileToBase64(file);
+                  inlineParts = [{ mimeType: file.type || 'image/jpeg', data: b64 }];
                 }
-                renderNewTestKeyEditor();
-                var diffWarn = (parsed.countA !== spec.totalQ || parsed.countB !== spec.totalQ)
-                  ? ' ⚠️ Eksik soruları alttan kontrol edin.'
-                  : ' Tam uyumlu!';
-                statusEl.textContent = '✅ A (' + parsed.countA + '/' + spec.totalQ + ') ve B (' + parsed.countB + '/' + spec.totalQ + ') kitapçığı birlikte yüklendi.' + diffWarn;
-                showToast('A ve B kitapçığı cevap anahtarı aktarıldı.');
-              } else {
-                for (var j = 0; j < spec.totalQ; j++) {
-                  if (parsed.answers[j]) {
-                    draftTestKeys[bk][j] = parsed.answers[j];
+                if (inlineParts.length) {
+                  var aiParsed = await extractAnswerKeyWithGemini(inlineParts, spec, bk);
+                  var aiArr = bk === 'B' ? (aiParsed.B && aiParsed.B.some(Boolean) ? aiParsed.B : aiParsed.answers) : (aiParsed.A && aiParsed.A.some(Boolean) ? aiParsed.A : aiParsed.answers);
+                  var aiCnt = aiArr.filter(Boolean).length;
+                  if (aiCnt > parsed.count) {
+                    parsed = { answers: aiArr, count: aiCnt };
                   }
                 }
-                renderNewTestKeyEditor();
-                var matchInfo = parsed.count === spec.totalQ
-                  ? ' Soru sayısı tam uyumlu (' + spec.totalQ + '/' + spec.totalQ + ').'
-                  : ' ⚠️ Dikkat: ' + parsed.count + '/' + spec.totalQ + ' soru eşleşti, eksik soruları kontrol edin.';
-                statusEl.textContent = '✅ ' + bk + ' Kitapçığı: ' + parsed.count + ' / ' + spec.totalQ + ' soru aktarıldı.' + matchInfo;
-                showToast(parsed.count + '/' + spec.totalQ + ' cevap ' + bk + ' kitapçığına yüklendi.');
+              } catch (aiErr) {}
+            }
+
+            // Yalnızca seçili kitapçığa (bk) yaz, diğer kitapçığa dokunma
+            if (parsed.count > 0) {
+              for (var j = 0; j < spec.totalQ; j++) {
+                draftTestKeys[bk][j] = parsed.answers[j] || '';
               }
+              renderNewTestKeyEditor();
+              var matchInfo = parsed.count === spec.totalQ
+                ? ' Tam uyumlu (' + spec.totalQ + '/' + spec.totalQ + ').'
+                : ' ⚠️ ' + parsed.count + '/' + spec.totalQ + ' soru eşleşti, eksik soruları kontrol edin.';
+              statusEl.textContent = '✅ Sadece ' + bk + ' Kitapçığı güncellendi: ' + parsed.count + ' / ' + spec.totalQ + ' soru aktarıldı.' + matchInfo;
+              showToast(bk + ' kitapçığına ' + parsed.count + '/' + spec.totalQ + ' cevap yüklendi.');
             } else {
-              statusEl.textContent = '⚠️ Dosyadan ' + spec.totalQ + ' soruluk oturuma uygun cevap şıkkı bulunamadı. Daha net görsel/PDF deneyin veya metin yapıştırın.';
+              statusEl.textContent = '⚠️ Dosyadan ' + bk + ' kitapçığı (' + spec.totalQ + ' soru) için uygun cevap bulunamadı.';
               showToast('Cevap şıkları ayrıştırılamadı.');
             }
           } catch (err) {
