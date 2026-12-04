@@ -976,8 +976,9 @@
         <div class="row">
           <button type="button" id="btn-backup-json" class="btn btn-primary">💾 Yedek İndir (JSON)</button>
           <label for="input-restore-json" class="btn btn-success" style="cursor:pointer;">📂 Yedek Yükle (JSON)</label>
-          <input id="input-restore-json" type="file" accept=".json,application/json" class="hidden" />
+          <input id="input-restore-json" type="file" accept=".json,application/json,text/plain" class="hidden" />
         </div>
+        <div id="backup-status-msg" class="muted" style="margin-top:8px;"></div>
       </div>
 
       <div class="card">
@@ -1005,6 +1006,11 @@
         <button type="button" id="btn-modal-close" class="btn btn-sm" aria-label="Kapat">✕</button>
       </div>
 
+      <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+        <span id="modal-read-count-pill" class="pill pill-success">Okunan İşaret: 0 / 0</span>
+        <span id="modal-score-pill" class="pill">Puan: 0</span>
+      </div>
+
       <div class="stat-boxes">
         <div class="stat-box" style="border-color:rgba(22,163,74,0.55);">
           <span id="modal-correct-cnt" class="val" style="color:#4ade80;">0</span>
@@ -1024,12 +1030,16 @@
         </div>
       </div>
 
-      <div id="modal-subject-breakdown" class="row" style="margin-bottom:12px;"></div>
+      <div id="modal-subject-breakdown" class="row" style="margin-bottom:10px;"></div>
 
-      <div class="grid-2" style="margin-bottom:12px;">
+      <div id="modal-thumb-wrap" class="hidden" style="margin-bottom:10px; text-align:center;">
+        <img id="modal-scan-thumb" alt="Okunan form önizleme" style="max-height:130px; max-width:100%; border-radius:8px; border:1px solid var(--border);" />
+      </div>
+
+      <div class="grid-2" style="margin-bottom:10px;">
         <div>
-          <label class="lbl" for="modal-student-select">Kağıdın Sahibi (Öğrenci Seç)</label>
-          <select id="modal-student-select" class="sel"></select>
+          <label class="lbl" for="modal-class-select">Sınıf</label>
+          <select id="modal-class-select" class="sel"></select>
         </div>
         <div>
           <label class="lbl" for="modal-booklet-select">Kitapçık Türü</label>
@@ -1040,9 +1050,17 @@
         </div>
       </div>
 
+      <div style="margin-bottom:12px;">
+        <label class="lbl" for="modal-student-select">Kağıdın Sahibi (Öğrenci Seç)</label>
+        <select id="modal-student-select" class="sel"></select>
+      </div>
+
       <div class="row" style="flex-direction:column; align-items:stretch; gap:8px;">
         <button type="button" id="btn-modal-save-continue" class="btn btn-success" style="width:100%;">💾 Kaydet ve Okumaya Devam Et</button>
-        <button type="button" id="btn-modal-discard-continue" class="btn" style="width:100%;">🔄 Kaydetmeden Okumaya Devam Et</button>
+        <div class="grid-2" style="gap:8px;">
+          <button type="button" id="btn-modal-discard-continue" class="btn" style="width:100%;">🔄 Okumaya Devam Et</button>
+          <button type="button" id="btn-modal-inspect" class="btn btn-sm" style="width:100%;">✏️ Cevapları İncele</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1143,44 +1161,41 @@
       var anchorSmoothBuffer = null;
       var scanModalOpen = false;
       var stableAnchorFrames = 0;
+      var lastDetectTs = 0;
+      var lastDetectedAnchors = null;
       var toastTimer = null;
 
       function createDefaultState() {
+        var defaultTestId = 'test_default_verbal_1';
         return {
           schoolName: 'İnecik Ortaokulu',
           classes: ['8/A', '8/B'],
           activeClass: '8/A',
           students: [
-            { id: 'stu_1', no: '101', name: 'Ali Yılmaz', className: '8/A' },
-            { id: 'stu_2', no: '102', name: 'Ayşe Demir', className: '8/A' },
-            { id: 'stu_3', no: '103', name: 'Mehmet Kaya', className: '8/A' },
-            { id: 'stu_4', no: '104', name: 'Zeynep Çelik', className: '8/A' },
-            { id: 'stu_5', no: '201', name: 'Elif Şahin', className: '8/B' }
+            { id: 'stu_101', no: '101', name: 'Ali Yılmaz', className: '8/A' },
+            { id: 'stu_102', no: '102', name: 'Ayşe Demir', className: '8/A' },
+            { id: 'stu_103', no: '103', name: 'Mehmet Kaya', className: '8/A' }
           ],
           customForms: [],
           tests: [
             {
-              id: 'test_verbal_1',
-              name: 'LGS Deneme 1 - Sözel (50 Soru)',
+              id: defaultTestId,
+              name: '8. Sınıf LGS Sözel Deneme - 1',
               formId: 'lgs_verbal',
               keys: { A: new Array(50).fill(''), B: new Array(50).fill('') },
-              createdAt: Date.now() - 10000
-            },
-            {
-              id: 'test_numeric_1',
-              name: 'LGS Deneme 1 - Sayısal (40 Soru)',
-              formId: 'lgs_numeric',
-              keys: { A: new Array(40).fill(''), B: new Array(40).fill('') },
               createdAt: Date.now()
             }
           ],
-          activeExamId: 'test_verbal_1',
+          activeExamId: defaultTestId,
           results: [],
-          settings: {
-            wrongRule: 3,
-            autoNext: true
-          }
+          settings: { wrongRule: 3, autoNext: true }
         };
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {}
       }
 
       function loadState() {
@@ -1188,13 +1203,24 @@
           var raw = localStorage.getItem(STORAGE_KEY);
           if (raw) {
             var parsed = JSON.parse(raw);
-            if (parsed && Array.isArray(parsed.tests)) {
-              state = parsed;
-              if (!state.customForms) state.customForms = [];
-              if (!state.settings) state.settings = { wrongRule: 3, autoNext: true };
-              if (!state.classes || !state.classes.length) state.classes = ['8/A'];
-              if (!state.activeClass) state.activeClass = state.classes[0];
-              if (!state.activeExamId && state.tests.length) state.activeExamId = state.tests[0].id;
+            if (parsed && typeof parsed === 'object') {
+              var def = createDefaultState();
+              state = {
+                schoolName: parsed.schoolName || def.schoolName,
+                classes: Array.isArray(parsed.classes) && parsed.classes.length ? parsed.classes : def.classes,
+                activeClass: parsed.activeClass || (Array.isArray(parsed.classes) && parsed.classes[0]) || def.activeClass,
+                students: Array.isArray(parsed.students) ? parsed.students : def.students,
+                customForms: Array.isArray(parsed.customForms) ? parsed.customForms : [],
+                tests: Array.isArray(parsed.tests) ? parsed.tests : def.tests,
+                activeExamId: parsed.activeExamId || (Array.isArray(parsed.tests) && parsed.tests[0] ? parsed.tests[0].id : ''),
+                results: Array.isArray(parsed.results) ? parsed.results : [],
+                settings: parsed.settings && typeof parsed.settings === 'object'
+                  ? {
+                      wrongRule: parsed.settings.wrongRule != null ? parsed.settings.wrongRule : 3,
+                      autoNext: parsed.settings.autoNext !== false
+                    }
+                  : def.settings
+              };
               return;
             }
           }
@@ -1203,9 +1229,21 @@
         saveState();
       }
 
-      function saveState() {
+      function playScanBeep() {
         try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          var AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          var ac = new AudioCtx();
+          var osc = ac.createOscillator();
+          var gain = ac.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, ac.currentTime);
+          gain.gain.setValueAtTime(0.08, ac.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.16);
+          osc.connect(gain);
+          gain.connect(ac.destination);
+          osc.start();
+          osc.stop(ac.currentTime + 0.16);
         } catch (e) {}
       }
 
@@ -1745,11 +1783,15 @@
         var test = getTestById(state.activeExamId);
         if (!test) return;
         var form = getFormById(test.formId);
+        var totalQ = getFormTotalQuestions(form);
         var bkSel = document.getElementById('modal-booklet-select');
         var bk = (bkSel && bkSel.value) || 'A';
         var keyArr = (test.keys && test.keys[bk]) || [];
         var ev = evaluateExamAnswers(form, currentScanAnswers, keyArr);
+        var markedCount = currentScanAnswers.filter(Boolean).length;
 
+        document.getElementById('modal-read-count-pill').textContent = 'Okunan İşaret: ' + markedCount + ' / ' + totalQ;
+        document.getElementById('modal-score-pill').textContent = 'Puan: ' + ev.score100;
         document.getElementById('modal-correct-cnt').textContent = String(ev.totalCorrect);
         document.getElementById('modal-wrong-cnt').textContent = String(ev.totalWrong);
         document.getElementById('modal-blank-cnt').textContent = String(ev.totalBlank);
@@ -1762,21 +1804,66 @@
         }).join('');
       }
 
+      function populateModalStudents(selectedClass, preferredStudentId) {
+        var test = getTestById(state.activeExamId);
+        var modalStuSel = document.getElementById('modal-student-select');
+        var scannedIds = {};
+        if (test) {
+          state.results.forEach(function(r) {
+            if (r.testId === test.id) scannedIds[r.studentId] = true;
+          });
+        }
+
+        var list = selectedClass === '__ALL__'
+          ? state.students
+          : state.students.filter(function(s) { return s.className === selectedClass; });
+        if (!list.length) list = state.students;
+
+        modalStuSel.innerHTML = list.map(function(s) {
+          var mark = scannedIds[s.id] ? ' ✓ (Okundu)' : '';
+          return '<option value="' + esc(s.id) + '">' + esc(s.no + ' - ' + s.name + ' (' + s.className + ')' + mark) + '</option>';
+        }).join('');
+
+        if (preferredStudentId && list.some(function(s) { return s.id === preferredStudentId; })) {
+          modalStuSel.value = preferredStudentId;
+        } else {
+          // Auto-select first student not yet scanned
+          var nextUnscanned = list.find(function(s) { return !scannedIds[s.id]; });
+          if (nextUnscanned) modalStuSel.value = nextUnscanned.id;
+        }
+      }
+
       function openScanResultModal() {
         var test = getTestById(state.activeExamId);
         if (!test) return;
 
         var mainStuSel = document.getElementById('scan-student-select');
-        var modalStuSel = document.getElementById('modal-student-select');
         var mainBkSel = document.getElementById('scan-booklet-select');
+        var modalClsSel = document.getElementById('modal-class-select');
         var modalBkSel = document.getElementById('modal-booklet-select');
 
-        modalStuSel.innerHTML = mainStuSel.innerHTML;
-        modalStuSel.value = mainStuSel.value;
+        modalClsSel.innerHTML =
+          state.classes.map(function(c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join('') +
+          '<option value="__ALL__">Tüm Sınıflar</option>';
+        modalClsSel.value = state.activeClass;
         modalBkSel.value = mainBkSel.value || 'A';
+
+        populateModalStudents(state.activeClass, mainStuSel.value);
+
+        // Capture preview thumbnail of scanned canvas
+        try {
+          var cv = document.getElementById('scan-canvas');
+          var thumb = document.getElementById('modal-scan-thumb');
+          var wrap = document.getElementById('modal-thumb-wrap');
+          if (cv && cv.width > 0 && thumb && wrap) {
+            thumb.src = cv.toDataURL('image/jpeg', 0.65);
+            wrap.classList.remove('hidden');
+          }
+        } catch (e) {}
 
         document.getElementById('modal-exam-sub').textContent = test.name + ' • Kağıdın sahibini seçip kaydedin';
         updateScanModalStats();
+        playScanBeep();
 
         scanModalOpen = true;
         document.getElementById('scan-result-modal').classList.remove('hidden');
@@ -1786,9 +1873,10 @@
         scanModalOpen = false;
         stableAnchorFrames = 0;
         anchorSmoothBuffer = null;
+        lastDetectedAnchors = null;
         document.getElementById('scan-result-modal').classList.add('hidden');
         if (resumeScanning) {
-          autoLockCooldown = Date.now() + 1400;
+          autoLockCooldown = Date.now() + 1600;
           currentScanAnswers = currentScanAnswers.map(function() { return ''; });
           renderScanView();
         }
@@ -2122,29 +2210,45 @@
 
         var cv = document.getElementById('scan-canvas');
         var ctx = cv.getContext('2d');
-        cv.width = 800;
-        cv.height = Math.max(360, Math.round(800 * (srcH / Math.max(srcW, 1))));
+        var targetH = Math.max(360, Math.round(800 * (srcH / Math.max(srcW, 1))));
+        if (cv.width !== 800 || cv.height !== targetH) {
+          cv.width = 800;
+          cv.height = targetH;
+        }
         ctx.drawImage(sourceEl, 0, 0, cv.width, cv.height);
 
-        var imgData = ctx.getImageData(0, 0, cv.width, cv.height);
-        var anchors = (!cameraStream && manualAnchors) ? manualAnchors : detectSixAnchors(imgData, cv.width, cv.height);
+        var now = Date.now();
+        var shouldRunDetect = forceRead || !cameraStream || (now - lastDetectTs >= 110);
+        var anchors = lastDetectedAnchors;
+        var imgData = null;
+
+        if (shouldRunDetect) {
+          lastDetectTs = now;
+          imgData = ctx.getImageData(0, 0, cv.width, cv.height);
+          anchors = (!cameraStream && manualAnchors) ? manualAnchors : detectSixAnchors(imgData, cv.width, cv.height);
+          lastDetectedAnchors = anchors;
+        }
+
         var pill = document.getElementById('cam-status-pill');
 
         if (anchors) {
           if (!cameraStream) manualAnchors = anchors;
           drawAnchorsOverlay(ctx, anchors);
-          stableAnchorFrames++;
+          if (shouldRunDetect) {
+            stableAnchorFrames = Math.min(3, stableAnchorFrames + 1);
+          }
+
           if (pill) {
             pill.textContent = cameraStream
-              ? ('6 Nokta Kilitlendi (' + Math.min(stableAnchorFrames, 4) + '/4) ✓')
+              ? (now < autoLockCooldown ? 'Yeni kağıt bekleniyor...' : '6 Nokta Kilitlendi (' + stableAnchorFrames + '/3) ✓')
               : '6 Hizalama Noktası Algılandı ✓';
           }
 
           var autoChk = document.getElementById('chk-auto-scan');
-          var now = Date.now();
-          var readyToAutoRead = cameraStream && autoChk && autoChk.checked && stableAnchorFrames >= 4 && now > autoLockCooldown;
+          var readyToAutoRead = cameraStream && autoChk && autoChk.checked && stableAnchorFrames >= 3 && now > autoLockCooldown;
 
           if (forceRead || readyToAutoRead) {
+            if (!imgData) imgData = ctx.getImageData(0, 0, cv.width, cv.height);
             autoLockCooldown = now + 2200;
             stableAnchorFrames = 0;
             if (readBubblesFromSixAnchors(imgData, cv.width, cv.height, anchors, ctx)) {
@@ -2154,10 +2258,19 @@
             }
           }
         } else {
-          stableAnchorFrames = 0;
-          anchorSmoothBuffer = null;
+          if (shouldRunDetect) {
+            stableAnchorFrames = Math.max(0, stableAnchorFrames - 1);
+            if (stableAnchorFrames === 0) anchorSmoothBuffer = null;
+          }
           if (pill) pill.textContent = '6 siyah hizalama karesini kadraja alın...';
           if (forceRead) {
+            if (cameraStream) {
+              // Freeze live frame into image so user can drag anchors manually if auto-detect missed
+              var frozenImg = new Image();
+              frozenImg.src = cv.toDataURL('image/jpeg', 0.9);
+              lastLoadedImage = frozenImg;
+              stopCamera();
+            }
             var padX = Math.round(cv.width * 0.14);
             var padY = Math.round(cv.height * 0.08);
             var midY = Math.round(cv.height * 0.5);
@@ -2170,7 +2283,7 @@
               { x: cv.width - padX, y: cv.height - padY }
             ];
             drawAnchorsOverlay(ctx, manualAnchors);
-            showToast('Otomatik bulunamadı; yeşil noktaları sürükleyip 6 kareye oturtun.');
+            showToast('Kare donduruldu: Yeşil noktaları 6 siyah kareye sürükleyip bırakın.');
           }
         }
       }
@@ -2970,6 +3083,16 @@
         });
 
         // Live Scan Result Modal Events
+        document.getElementById('modal-class-select').addEventListener('change', function() {
+          var cls = this.value;
+          if (cls !== '__ALL__') {
+            state.activeClass = cls;
+            saveState();
+            renderTopBar();
+          }
+          populateModalStudents(cls, '');
+        });
+
         document.getElementById('modal-booklet-select').addEventListener('change', function() {
           document.getElementById('scan-booklet-select').value = this.value;
           updateScanModalStats();
@@ -2981,6 +3104,12 @@
 
         document.getElementById('btn-modal-close').addEventListener('click', function() {
           closeScanResultModal(false);
+        });
+
+        document.getElementById('btn-modal-inspect').addEventListener('click', function() {
+          stopCamera();
+          closeScanResultModal(false);
+          showToast('Cevapları aşağıdan inceleyip düzenleyebilirsiniz.');
         });
 
         document.getElementById('btn-modal-discard-continue').addEventListener('click', function() {
@@ -3133,22 +3262,73 @@
 
         document.getElementById('input-restore-json').addEventListener('change', function() {
           var file = this.files && this.files[0];
+          var statusEl = document.getElementById('backup-status-msg');
           if (!file) return;
           var reader = new FileReader();
           reader.onload = function(ev) {
             try {
               var imported = JSON.parse(ev.target.result);
-              if (!imported || !Array.isArray(imported.tests) || !Array.isArray(imported.students)) {
-                throw new Error('Geçersiz yedek dosyası.');
+              if (!imported || typeof imported !== 'object') {
+                throw new Error('Geçersiz JSON formatı.');
               }
-              state = imported;
-              if (!state.customForms) state.customForms = [];
-              if (!state.settings) state.settings = { wrongRule: 3, autoNext: true };
-              if (!state.classes || !state.classes.length) state.classes = ['8/A'];
+
+              // Support both current schema and legacy backup schemas
+              var normalizedTests = Array.isArray(imported.tests)
+                ? imported.tests
+                : (Array.isArray(imported.exams) ? imported.exams : null);
+              var normalizedStudents = Array.isArray(imported.students) ? imported.students : [];
+              var normalizedResults = Array.isArray(imported.results)
+                ? imported.results
+                : (Array.isArray(imported.scans) ? imported.scans : []);
+              var normalizedClasses = Array.isArray(imported.classes) && imported.classes.length
+                ? imported.classes
+                : [];
+
+              if (!normalizedClasses.length && normalizedStudents.length) {
+                normalizedStudents.forEach(function(s) {
+                  var c = s.className || s.cls || '8/A';
+                  if (normalizedClasses.indexOf(c) === -1) normalizedClasses.push(c);
+                });
+              }
+              if (!normalizedClasses.length) normalizedClasses = ['8/A'];
+
+              if (!normalizedTests) {
+                throw new Error('Yedek dosyasında test/sınav verisi bulunamadı.');
+              }
+
+              var schoolName = imported.schoolName ||
+                (imported.schools && imported.schools[0] && imported.schools[0].name) ||
+                state.schoolName || 'Okul Adı';
+
+              state = {
+                schoolName: schoolName,
+                classes: normalizedClasses,
+                activeClass: imported.activeClass && normalizedClasses.indexOf(imported.activeClass) !== -1
+                  ? imported.activeClass
+                  : normalizedClasses[0],
+                students: normalizedStudents.map(function(s, i) {
+                  return {
+                    id: s.id || ('stu_' + Date.now() + '_' + i),
+                    no: String(s.no || s.number || (101 + i)),
+                    name: s.name || s.fullName || 'Öğrenci',
+                    className: s.className || s.cls || normalizedClasses[0]
+                  };
+                }),
+                customForms: Array.isArray(imported.customForms) ? imported.customForms : [],
+                tests: normalizedTests,
+                activeExamId: imported.activeExamId || (normalizedTests[0] ? normalizedTests[0].id : ''),
+                results: normalizedResults,
+                settings: imported.settings || { wrongRule: 3, autoNext: true }
+              };
+
               saveState();
               renderAll();
+              if (statusEl) {
+                statusEl.textContent = '✅ Yedek yüklendi: ' + state.tests.length + ' test, ' + state.students.length + ' öğrenci, ' + state.results.length + ' sonuç.';
+              }
               showToast('Yedek başarıyla geri yüklendi.');
             } catch (err) {
+              if (statusEl) statusEl.textContent = '❌ Yedek yüklenemedi: ' + (err && err.message ? err.message : 'Hatalı JSON');
               showToast('Yedek yüklenemedi: ' + (err && err.message ? err.message : 'Hatalı JSON'));
             }
           };
