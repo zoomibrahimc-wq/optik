@@ -3328,7 +3328,7 @@
             .replace(/İ/g, 'I').replace(/Ş/g, 'S').replace(/Ğ/g, 'G')
             .replace(/Ü/g, 'U').replace(/Ö/g, 'O').replace(/Ç/g, 'C');
 
-          // Kitapçık bölümünü ayır: Sadece seçili olan (A veya B) kitapçığı al
+          // 1. Kitapçık bölümünü ayır: Sadece seçili olan (A veya B) kitapçığı al
           var sectionText = cleanText;
           var idxA = cleanText.search(/(?:^|\n|\s)A\s*KITAPCI/);
           var idxB = cleanText.search(/(?:^|\n|\s)B\s*KITAPCI/);
@@ -3341,22 +3341,147 @@
           }
 
           var wantsOnlyNumeric = spec.subjects.every(function(s) { return s.group === 'numeric'; });
-          var wantsOnlyVerbal = spec.subjects.every(function(s) { return s.group === 'verbal'; });
+          var wantsBoth = spec.subjects.some(function(s) { return s.group === 'verbal'; }) &&
+                          spec.subjects.some(function(s) { return s.group === 'numeric'; });
 
-          // Eğer sadece Sayısal isteniyorsa ve belgede "SAYISAL" başlığı varsa doğrudan Sayısal bölümünden başla
-          if (wantsOnlyNumeric) {
-            var sayIdx = sectionText.search(/(?:^|\n|\s)SAYISAL(?:\s+BOLUM|\s+OTURUM|\b)/);
-            if (sayIdx !== -1) {
-              sectionText = sectionText.slice(sayIdx);
+          // YÖNTEM A: X-Koordinatlı Sütun Kümeleme (PDF'ten doğrudan sütunları dikey okuyarak ayırır)
+          var xTagRegex = new RegExp('\\[X:(\\d+)\\]\\s*(\\d{1,3})\\s*[\\-\\.\\)\\:\\/\\s]*\\s*([' + validSet + '])(?=$|[^0-9A-Z])', 'g');
+          var xItems = [];
+          var xm;
+          while ((xm = xTagRegex.exec(sectionText)) !== null) {
+            var xVal = parseInt(xm[1], 10);
+            var qVal = parseInt(xm[2], 10);
+            if (qVal >= 1 && qVal <= 120) {
+              xItems.push({ x: xVal, q: qVal, opt: xm[3], pos: xm.index });
             }
           }
 
-          // Tüm (soruNo, şık) çiftlerini çıkar
+          if (xItems.length >= 20) {
+            // Yakın X koordinatlarını (tolerans ±28pt) aynı dikey sütun altında grupla
+            var sortedByX = xItems.slice().sort(function(a, b) { return a.x - b.x; });
+            var colClusters = [];
+            sortedByX.forEach(function(it) {
+              var found = null;
+              for (var c = 0; c < colClusters.length; c++) {
+                if (Math.abs(colClusters[c].avgX - it.x) <= 28) {
+                  found = colClusters[c];
+                  break;
+                }
+              }
+              if (found) {
+                found.items.push(it);
+                found.avgX = (found.avgX * (found.items.length - 1) + it.x) / found.items.length;
+              } else {
+                colClusters.push({ avgX: it.x, items: [it] });
+              }
+            });
+
+            // En az 5 soru içeren gerçek ders sütunlarını soldan sağa sırala
+            var validCols = colClusters.filter(function(c) { return c.items.length >= 5; });
+            validCols.sort(function(a, b) { return a.avgX - b.avgX; });
+
+            // Aynı X hizasında alt alta iki tablo varsa (ör: üstte Sözel 4 sütun, altta Sayısal 2 sütun), 1'den tekrar başlayanları böl
+            var splitCols = [];
+            validCols.forEach(function(col) {
+              col.items.sort(function(a, b) { return a.pos - b.pos; });
+              var subMap = {};
+              var hasSub = false;
+              col.items.forEach(function(it) {
+                if (subMap[it.q]) {
+                  splitCols.push(subMap);
+                  subMap = {};
+                }
+                subMap[it.q] = it.opt;
+                hasSub = true;
+              });
+              if (hasSub) splitCols.push(subMap);
+            });
+
+            if (splitCols.length >= 2) {
+              var resX = new Array(spec.totalQ).fill('');
+              var matchedX = 0;
+              var startColIdx = 0;
+              if (wantsOnlyNumeric && splitCols.length >= 6) {
+                startColIdx = 4; // İlk 4 sütun Sözel (TR, İNK, DİN, İNG), sonraki 2 sütun Sayısal (MAT, FEN)
+              }
+              var cursorX = 0;
+              spec.subjects.forEach(function(sub) {
+                var cMap = splitCols[startColIdx] || null;
+                if (cMap) {
+                  for (var q = 1; q <= sub.count; q++) {
+                    if (cMap[q]) {
+                      resX[cursorX + q - 1] = cMap[q];
+                      matchedX++;
+                    }
+                  }
+                  startColIdx++;
+                }
+                cursorX += sub.count;
+              });
+              if (matchedX >= Math.min(spec.totalQ, 35)) {
+                return { answers: resX, count: matchedX };
+              }
+            }
+          }
+
+          // Etiketleri temizleyerek metin tabanlı ayrıştırıcıya geç
+          var plainSection = sectionText.replace(/\[X:\d+\]\s*/g, '');
+
+          // YÖNTEM B: Ders İsimlerine Göre Bölerek Okuma (TURKCE, INKILAP, DIN, INGILIZCE, MATEMATIK, FEN)
+          var subjectMarkers = [
+            { code: 'TR', re: /(?:^|\n|\s)TURKCE\b/ },
+            { code: 'INK', re: /(?:^|\n|\s)(?:T\.?\s*C\.?\s*)?INKILAP(?:\s+TARIHI)?\b/ },
+            { code: 'DIN', re: /(?:^|\n|\s)DIN(?:\s+KULTURU)?\b/ },
+            { code: 'ING', re: /(?:^|\n|\s)(?:INGILIZCE|YABANCI\s+DIL)\b/ },
+            { code: 'MAT', re: /(?:^|\n|\s)MATEMATIK\b/ },
+            { code: 'FEN', re: /(?:^|\n|\s)FEN(?:\s+BILIMLERI)?\b/ }
+          ];
+          var foundHeaders = [];
+          subjectMarkers.forEach(function(sm) {
+            var idx = plainSection.search(sm.re);
+            if (idx !== -1) foundHeaders.push({ code: sm.code, idx: idx });
+          });
+          foundHeaders.sort(function(a, b) { return a.idx - b.idx; });
+
+          if (foundHeaders.length >= 2) {
+            var headerMap = {};
+            for (var h = 0; h < foundHeaders.length; h++) {
+              var startH = foundHeaders[h].idx;
+              var endH = (h + 1 < foundHeaders.length) ? foundHeaders[h + 1].idx : plainSection.length;
+              var chunkH = plainSection.slice(startH, endH);
+              var qMapH = {};
+              var rxH = new RegExp('(?:^|[^0-9A-Z])(\\d{1,2})\\s*[\\-\\.\\)\\:\\/\\s]*\\s*([' + validSet + '])(?=$|[^0-9A-Z])', 'g');
+              var mh;
+              while ((mh = rxH.exec(chunkH)) !== null) {
+                var qh = parseInt(mh[1], 10);
+                if (qh >= 1 && qh <= 60 && !qMapH[qh]) qMapH[qh] = mh[2];
+              }
+              headerMap[foundHeaders[h].code] = qMapH;
+            }
+            var resHdr = new Array(spec.totalQ).fill('');
+            var matchedHdr = 0;
+            var curHdr = 0;
+            spec.subjects.forEach(function(sub) {
+              var qm = headerMap[sub.code] || {};
+              for (var q = 1; q <= sub.count; q++) {
+                if (qm[q]) {
+                  resHdr[curHdr + q - 1] = qm[q];
+                  matchedHdr++;
+                }
+              }
+              curHdr += sub.count;
+            });
+            if (matchedHdr >= Math.min(spec.totalQ, 35)) {
+              return { answers: resHdr, count: matchedHdr };
+            }
+          }
+
+          // YÖNTEM C: Tüm (soruNo, şık) çiftlerini çıkar ve yatay/dikey tablo düzenine göre eşleştir
           var pairs = [];
           var map = {};
           var pairRegex = new RegExp('(?:^|[^0-9A-Z])(\\d{1,3})\\s*[\\-\\.\\)\\:\\/\\s]*\\s*([' + validSet + '])(?=$|[^0-9A-Z])', 'g');
           var m;
-          while ((m = pairRegex.exec(sectionText)) !== null) {
+          while ((m = pairRegex.exec(plainSection)) !== null) {
             var q = parseInt(m[1], 10);
             if (q >= 1 && q <= 120) {
               pairs.push({ q: q, opt: m[2] });
@@ -3365,7 +3490,47 @@
             }
           }
 
-          // YÖNTEM 1: Sütun bazlı bloklar (1..20 Türkçe, 1..10 İnkılap, 1..10 Din, 1..10 İngilizce, 1..20 Mat, 1..20 Fen)
+          // Yatay satır okuma (1..10 arası 6 sütun, 11..20 arası 3 sütun: TR, MAT, FEN)
+          if (spec.subjects.length > 1 && map[1] && map[1].length >= 2) {
+            var resRow = new Array(spec.totalQ).fill('');
+            var matchedRow = 0;
+            var cursorRow = 0;
+
+            spec.subjects.forEach(function(sub, sIdx) {
+              for (var q = 1; q <= sub.count; q++) {
+                var rowVals = map[q] || [];
+                var colIdx = -1;
+
+                if (wantsBoth && rowVals.length >= 6) {
+                  // 1-10 arası tüm 6 ders yan yana: [0:TR, 1:INK, 2:DIN, 3:ING, 4:MAT, 5:FEN]
+                  colIdx = sIdx;
+                } else if (wantsBoth && q > 10 && rowVals.length === 3) {
+                  // 11-20 arası yalnızca 20 soruluk 3 ders kalır: [0:TR, 1:MAT, 2:FEN]
+                  if (sub.code === 'TR') colIdx = 0;
+                  else if (sub.code === 'MAT') colIdx = 1;
+                  else if (sub.code === 'FEN') colIdx = 2;
+                } else if (wantsOnlyNumeric) {
+                  if (rowVals.length >= 6) colIdx = 4 + sIdx;
+                  else if (q > 10 && rowVals.length === 3) colIdx = 1 + sIdx;
+                  else if (rowVals.length === 2) colIdx = sIdx;
+                } else {
+                  colIdx = sIdx;
+                }
+
+                if (colIdx >= 0 && rowVals[colIdx]) {
+                  resRow[cursorRow + q - 1] = rowVals[colIdx];
+                  matchedRow++;
+                }
+              }
+              cursorRow += sub.count;
+            });
+
+            if (matchedRow >= Math.min(spec.totalQ, 35)) {
+              return { answers: resRow, count: matchedRow };
+            }
+          }
+
+          // YÖNTEM D: Dikey sütun blokları (1'den tekrar başlayan bloklar)
           var blocks = [];
           var curBlock = [];
           var lastQ = 0;
@@ -3384,19 +3549,13 @@
           if (blocks.length >= 2) {
             var resBlk = new Array(spec.totalQ).fill('');
             var matchedBlk = 0;
-            var blockOffset = 0;
-            // Belgede hem Sözel (4 blok) hem Sayısal (2 blok) varsa ve sadece Sayısal isteniyorsa ilk 4 bloğu atla
-            if (wantsOnlyNumeric && blocks.length >= 6) {
-              blockOffset = 4;
-            }
+            var blockOffset = (wantsOnlyNumeric && blocks.length >= 6) ? 4 : 0;
             var cursorBlk = 0;
             spec.subjects.forEach(function(sub) {
               var blk = blocks[blockOffset] || null;
               if (blk) {
                 var blkMap = {};
-                blk.forEach(function(item) {
-                  if (!blkMap[item.q]) blkMap[item.q] = item.opt;
-                });
+                blk.forEach(function(item) { if (!blkMap[item.q]) blkMap[item.q] = item.opt; });
                 for (var q = 1; q <= sub.count; q++) {
                   if (blkMap[q]) {
                     resBlk[cursorBlk + q - 1] = blkMap[q];
@@ -3407,47 +3566,12 @@
               }
               cursorBlk += sub.count;
             });
-            if (matchedBlk >= spec.totalQ) {
+            if (matchedBlk >= Math.min(spec.totalQ, 20)) {
               return { answers: resBlk, count: matchedBlk };
             }
           }
 
-          // YÖNTEM 2: Yatay satır okuma (1 A 1 B 1 C 1 D 1 A 1 B ... her soru numarası sütun sayısı kadar tekrar eder)
-          if (spec.subjects.length > 1 && map[1] && map[1].length >= 2) {
-            var resRow = new Array(spec.totalQ).fill('');
-            var matchedRow = 0;
-            var colOffset = 0;
-            // Sözel 4 sütun + Sayısal 2 sütun = 6 sütunlu tabloda sadece Sayısal seçildiyse ilk 4 sütunu atla
-            if (wantsOnlyNumeric && map[1].length >= 6) {
-              colOffset = 4;
-            } else if (wantsOnlyNumeric && map[1].length >= 4 && (!map[11] || map[11].length <= 3)) {
-              // Sözel (4 sütun) ve Sayısal (2 sütun) aynı sayfada ama ayrı tablolar halinde alt alta ise:
-              // 1..10 arası 6 kez (4 sözel + 2 sayısal), 11..20 arası 3 kez (Türkçe + Mat + Fen) görünür
-              colOffset = 4;
-            }
-            var cursorRow = 0;
-            spec.subjects.forEach(function(sub, sIdx) {
-              var colIdx = sIdx + colOffset;
-              for (var q = 1; q <= sub.count; q++) {
-                var rowVals = map[q] || [];
-                // Eğer üstte 10 soruluk sözel dersler bittiği için 11-20 satırlarında sütun sayısı azaldıysa sondan hizala
-                var effectiveIdx = colIdx;
-                if (wantsOnlyNumeric && q > 10 && rowVals.length >= 2 && rowVals.length < colIdx + 1) {
-                  effectiveIdx = rowVals.length - (spec.subjects.length - sIdx);
-                }
-                if (effectiveIdx >= 0 && rowVals[effectiveIdx]) {
-                  resRow[cursorRow + q - 1] = rowVals[effectiveIdx];
-                  matchedRow++;
-                }
-              }
-              cursorRow += sub.count;
-            });
-            if (matchedRow >= Math.min(spec.totalQ, 20)) {
-              return { answers: resRow, count: matchedRow };
-            }
-          }
-
-          // YÖNTEM 3: Doğrusal 1..N numaralı liste (1-20 Türkçe, 21-30 İnkılap... veya 1..90)
+          // YÖNTEM E: Doğrusal 1..90 numaralı liste
           var resLin = new Array(spec.totalQ).fill('');
           var matchedLin = 0;
           var linStart = (wantsOnlyNumeric && map[51]) ? 51 : 1;
@@ -3462,9 +3586,9 @@
             return { answers: resLin, count: matchedLin };
           }
 
-          // YÖNTEM 4: Ardışık harf dizisi (ABCD...)
+          // YÖNTEM F: Ardışık harf dizisi (ABCD...)
           var seqRegex = new RegExp('[' + validSet + ']{5,}', 'g');
-          var seqMatches = sectionText.match(seqRegex);
+          var seqMatches = plainSection.match(seqRegex);
           if (seqMatches && seqMatches.length) {
             var combined = seqMatches.join('');
             var startIdx = (wantsOnlyNumeric && combined.length >= 90) ? 50 : 0;
@@ -3630,8 +3754,7 @@
                 y: Math.round(it.transform[5])
               };
             });
-
-            // Satır bazlı (yukarıdan aşağıya, aynı satırda soldan sağa) standart sıralama — PC ve Mobilde birebir aynı çıktı verir
+            // Satır bazlı (yukarıdan aşağıya, aynı satırda soldan sağa) standart sıralama — X koordinatını korur
             items.sort(function(a, b) {
               if (Math.abs(a.y - b.y) > 6) return b.y - a.y;
               return a.x - b.x;
@@ -3641,11 +3764,12 @@
             var curLine = [];
             var lastY = null;
             items.forEach(function(it) {
+              var tagged = '[X:' + it.x + '] ' + it.str;
               if (lastY === null || Math.abs(it.y - lastY) <= 6) {
-                curLine.push(it.str);
+                curLine.push(tagged);
               } else {
                 lines.push(curLine.join(' '));
-                curLine = [it.str];
+                curLine = [tagged];
               }
               lastY = it.y;
             });
