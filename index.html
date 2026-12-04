@@ -733,7 +733,7 @@
         var manifestObj = {
           name: 'Optik Form & Sınav Sistemi',
           short_name: 'Optik Okuyucu',
-          description: 'Canlı kamera ile optik form okuma ve sınav değerlendirme sistemi',
+          description: 'Canlı kamera ile optik form okuma ve LGS 2026 puan değerlendirme sistemi',
           start_url: pageUrl,
           scope: scopeUrl,
           display: 'standalone',
@@ -783,6 +783,7 @@
     <button type="button" class="nav-item" data-nav="classes">🏫 Sınıflar</button>
     <button type="button" class="nav-item" data-nav="schools">🏛️ Okullar</button>
     <button type="button" class="nav-item" data-nav="scan">📷 Sınav Oku</button>
+    <button type="button" class="nav-item" data-nav="reports">📊 LGS Raporlama</button>
     <button type="button" class="nav-item" data-nav="forms">📐 Optik Formlar</button>
     <button type="button" class="nav-item" data-nav="settings">⚙️ Ayarlar</button>
   </nav>
@@ -795,6 +796,7 @@
           <div class="row">
             <button type="button" id="btn-toggle-new-test" class="btn btn-primary">+ Test Oluştur</button>
             <button type="button" id="btn-go-scan" class="btn">📷 Sınav Oku</button>
+            <button type="button" id="btn-go-reports" class="btn">📊 LGS Raporla</button>
           </div>
           <span id="active-test-badge" class="pill pill-blue">Aktif Test: Yok</span>
         </div>
@@ -807,12 +809,14 @@
           <div class="grid-3" style="margin-bottom:10px;">
             <div>
               <label class="lbl" for="new-test-name">Test Adı</label>
-              <input id="new-test-name" type="text" class="inp" placeholder="Örn: 8. Sınıf LGS Deneme - 1">
+              <input id="new-test-name" type="text" class="inp" placeholder="Örn: 1. Deneme Sözel veya 1. Deneme Sayısal">
             </div>
             <div>
-              <label class="lbl" for="new-test-preset">Test Formatı</label>
+              <label class="lbl" for="new-test-preset">Sınav / Oturum Türü</label>
               <select id="new-test-preset" class="sel">
-                <option value="lgs90">LGS Hazır Format (90 Soru — Sözel &amp; Sayısal)</option>
+                <option value="lgs_sozel">1. Sözel Oturumu (50 Soru — Tek Optik)</option>
+                <option value="lgs_sayisal">2. Sayısal Oturumu (40 Soru — Tek Optik)</option>
+                <option value="lgs90">3. Sözel + Sayısal Birleşik (90 Soru — Tek Optik)</option>
                 <option value="saved">Kayıtlı Optik Form Seç</option>
                 <option value="custom">Özel Soru Sayısı Belirle</option>
               </select>
@@ -826,17 +830,10 @@
           <!-- Özel Soru Sayısı Seçimi -->
           <div id="new-test-custom-box" class="section-box hidden" style="margin-bottom:10px;">
             <div class="row" style="justify-content:space-between; margin-bottom:8px;">
-              <span style="font-weight:800; font-size:13px;">Ders Soru Sayıları &amp; Düzen</span>
-              <span id="nt-total-pill" class="pill pill-green">Toplam: 90 Soru</span>
+              <span style="font-weight:800; font-size:13px;">Ders Soru Sayıları &amp; Şık</span>
+              <span id="nt-total-pill" class="pill pill-green">Toplam: 50 Soru</span>
             </div>
-            <div class="grid-3" style="margin-bottom:8px;">
-              <div>
-                <label class="lbl" for="nt-layout">Sözel / Sayısal Düzeni</label>
-                <select id="nt-layout" class="sel">
-                  <option value="split">Sözel ve Sayısal Ayrı</option>
-                  <option value="single">Tek Blok</option>
-                </select>
-              </div>
+            <div class="grid-2" style="margin-bottom:8px;">
               <div>
                 <label class="lbl" for="nt-options">Şık Sayısı</label>
                 <select id="nt-options" class="sel">
@@ -847,7 +844,11 @@
               </div>
               <div>
                 <label class="lbl">Hızlı Şablon</label>
-                <button type="button" id="btn-nt-fill-lgs" class="btn btn-sm" style="width:100%;">LGS 90 Soru Doldur</button>
+                <div class="row">
+                  <button type="button" id="btn-nt-fill-sozel" class="btn btn-sm" style="flex:1;">Sözel 50</button>
+                  <button type="button" id="btn-nt-fill-sayisal" class="btn btn-sm" style="flex:1;">Sayısal 40</button>
+                  <button type="button" id="btn-nt-fill-lgs" class="btn btn-sm" style="flex:1;">LGS 90</button>
+                </div>
               </div>
             </div>
             <div class="grid-3">
@@ -855,8 +856,8 @@
               <div><label class="lbl" for="ntq-INK">İnkılap Tarihi</label><input id="ntq-INK" type="number" min="0" max="60" value="10" class="inp nt-q-inp"></div>
               <div><label class="lbl" for="ntq-DIN">Din Kültürü</label><input id="ntq-DIN" type="number" min="0" max="60" value="10" class="inp nt-q-inp"></div>
               <div><label class="lbl" for="ntq-ING">İngilizce</label><input id="ntq-ING" type="number" min="0" max="60" value="10" class="inp nt-q-inp"></div>
-              <div><label class="lbl" for="ntq-MAT">Matematik</label><input id="ntq-MAT" type="number" min="0" max="60" value="20" class="inp nt-q-inp"></div>
-              <div><label class="lbl" for="ntq-FEN">Fen Bilimleri</label><input id="ntq-FEN" type="number" min="0" max="60" value="20" class="inp nt-q-inp"></div>
+              <div><label class="lbl" for="ntq-MAT">Matematik</label><input id="ntq-MAT" type="number" min="0" max="60" value="0" class="inp nt-q-inp"></div>
+              <div><label class="lbl" for="ntq-FEN">Fen Bilimleri</label><input id="ntq-FEN" type="number" min="0" max="60" value="0" class="inp nt-q-inp"></div>
             </div>
           </div>
 
@@ -1031,17 +1032,9 @@
         <div id="cam-controls-bar" class="row hidden" style="margin-bottom:8px;">
           <button type="button" id="btn-cam-snap" class="btn btn-sm btn-success">⚡ Şimdi Yakala ve Oku</button>
           <label class="row" style="font-size:12px; font-weight:700; cursor:pointer;">
-            <input type="checkbox" id="chk-auto-scan" checked> Otomatik Algıla ve Oku (4 Köşe)
+            <input type="checkbox" id="chk-auto-scan" checked> Otomatik Algıla ve Oku (6 Nokta)
           </label>
           <span id="cam-status-pill" class="pill pill-blue">Kamera hazır</span>
-        </div>
-
-        <div id="scan-session-bar" class="row hidden" style="margin-bottom:8px;">
-          <span class="muted" style="font-weight:700;">Okunan Oturum:</span>
-          <select id="scan-session-sel" class="sel" style="width:auto; min-height:36px; padding:6px 10px;">
-            <option value="verbal">1. Oturum: Sözel Optik Formu</option>
-            <option value="numeric">2. Oturum: Sayısal Optik Formu</option>
-          </select>
         </div>
 
         <video id="scan-video" class="hidden" playsinline autoplay muted></video>
@@ -1091,7 +1084,10 @@
       <div class="card">
         <div class="card-head">
           <div class="card-title">Okunan Sonuçlar</div>
-          <button type="button" id="btn-export-csv" class="btn btn-sm">📊 Excel (CSV) İndir</button>
+          <div class="row">
+            <button type="button" id="btn-open-lgs-merge" class="btn btn-sm btn-primary">📊 Sözel + Sayısal Birleştir (LGS Puan)</button>
+            <button type="button" id="btn-export-csv" class="btn btn-sm">📥 Excel (CSV) İndir</button>
+          </div>
         </div>
         <div class="table-wrap">
           <table>
@@ -1107,6 +1103,77 @@
               </tr>
             </thead>
             <tbody id="scan-results-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5B. LGS 2026 STANDART SAPMALI BİRLEŞTİRME & RAPORLAMA -->
+    <section id="view-reports" class="hidden">
+      <div class="view-bar">
+        <button type="button" class="back-btn btn btn-sm" data-back="tests">← Geri</button>
+        <span class="pill pill-green">LGS 2026 Standart Sapmalı Rapor</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Sözel ve Sayısal Denemeleri Birleştir (LGS 2026 Puanı)</div>
+            <div class="muted">Birleştirmek istediğiniz Sözel denemesini ve Sayısal denemesini seçin; ders bazlı ortalamalar ve standart sapmalara göre 500 tam puan üzerinden LGS sıralaması oluşturulsun.</div>
+          </div>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:12px;">
+          <div>
+            <label class="lbl" for="rep-scope-sel">Öğrenci Kapsamı</label>
+            <select id="rep-scope-sel" class="sel">
+              <option value="class">Sadece Aktif Sınıf</option>
+              <option value="school">Okul Geneli (Tüm Sınıflar)</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl" for="rep-verbal-test">1. Sözel Sınavı Seçin</label>
+            <select id="rep-verbal-test" class="sel"></select>
+          </div>
+          <div>
+            <label class="lbl" for="rep-numeric-test">2. Sayısal Sınavı Seçin</label>
+            <select id="rep-numeric-test" class="sel"></select>
+          </div>
+        </div>
+
+        <div class="row" style="justify-content:space-between;">
+          <div id="rep-stats-summary" class="muted">Ders standart sapmaları ve katsayılarla hesaplanır.</div>
+          <button type="button" id="btn-export-lgs-csv" class="btn btn-sm btn-success">📊 LGS Sonuç Listesini İndir (CSV)</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">LGS 2026 Birleştirilmiş Sıralı Sonuç Listesi</div>
+          <span id="rep-count-pill" class="pill pill-blue">0 Öğrenci</span>
+        </div>
+        <div id="rep-subject-stats-bar" class="row" style="margin-bottom:10px;"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Sıra</th>
+                <th>No</th>
+                <th>Sınıf</th>
+                <th>Öğrenci Ad Soyad</th>
+                <th>TR</th>
+                <th>İNK</th>
+                <th>DİN</th>
+                <th>İNG</th>
+                <th>Söz. Net</th>
+                <th>MAT</th>
+                <th>FEN</th>
+                <th>Say. Net</th>
+                <th>Top. Net</th>
+                <th>LGS Puan (500)</th>
+              </tr>
+            </thead>
+            <tbody id="rep-results-tbody"></tbody>
           </table>
         </div>
       </div>
@@ -1134,10 +1201,10 @@
             <input id="form-title-inp" type="text" class="inp" placeholder="Örn: Deneme Optik Formu">
           </div>
           <div>
-            <label class="lbl" for="form-layout-sel">Sayısal / Sözel Düzeni</label>
+            <label class="lbl" for="form-layout-sel">Optik Düzeni</label>
             <select id="form-layout-sel" class="sel">
-              <option value="split">Sözel ve Sayısal Ayrı</option>
-              <option value="single">Tek Blok (Sayısal/Sözel Birleşik)</option>
+              <option value="single" selected>Tek Optik Form (Önerilen)</option>
+              <option value="split">Sözel ve Sayısal Ayrı 2 Optik</option>
             </select>
           </div>
           <div>
@@ -1199,7 +1266,7 @@
               <input id="fq-FEN" type="number" min="0" max="60" value="10" class="inp form-q-inp" style="padding:7px 8px; min-height:36px;">
             </div>
             <div class="muted" style="margin-top:14px;">
-              Soru sayısını <b>0</b> girdiğiniz ders formda gösterilmez. Düzeni <b>Sözel ve Sayısal Ayrı</b> veya <b>Tek Blok</b> seçebilirsin.
+              Soru sayısını <b>0</b> girdiğiniz ders formda gösterilmez. Her dersin soruları optikte <b>1'den</b> başlar.
             </div>
           </div>
         </div>
@@ -1299,7 +1366,6 @@
       var draggingAnchorIdx = -1;
       var deferredInstallPrompt = null;
 
-      // Chrome PWA "Yükle" (beforeinstallprompt) olayını yakala
       window.addEventListener('beforeinstallprompt', function(e) {
         e.preventDefault();
         deferredInstallPrompt = e;
@@ -1345,7 +1411,8 @@
       }
 
       function createDefaultState() {
-        var form40Subs = buildSubjectsFromCounts({ TR: 10, INK: 5, DIN: 5, ING: 0, MAT: 10, FEN: 10 });
+        var formSozelSubs = buildSubjectsFromCounts({ TR: 20, INK: 10, DIN: 10, ING: 10, MAT: 0, FEN: 0 });
+        var formSayisalSubs = buildSubjectsFromCounts({ TR: 0, INK: 0, DIN: 0, ING: 0, MAT: 20, FEN: 20 });
         var form90Subs = buildSubjectsFromCounts({ TR: 20, INK: 10, DIN: 10, ING: 10, MAT: 20, FEN: 20 });
 
         var s1 = { id: 'sch_1', name: 'İnecik Ortaokulu' };
@@ -1354,27 +1421,27 @@
 
         var f1 = {
           id: 'frm_90',
-          name: '90 Soruluk LGS Formu (Sözel & Sayısal)',
-          layout: 'split',
+          name: 'LGS Birleşik Tek Optik (90 Soru)',
+          layout: 'single',
           optionCount: 4,
           perA4: 1,
           subjects: form90Subs
         };
         var f2 = {
-          id: 'frm_40',
-          name: '40 Soruluk Form (Sözel & Sayısal)',
-          layout: 'split',
-          optionCount: 4,
-          perA4: 1,
-          subjects: form40Subs
-        };
-        var f3 = {
-          id: 'frm_20_mini',
-          name: '20 Soruluk Mini Form (A4 4\'lü/8\'li)',
+          id: 'frm_sozel50',
+          name: 'LGS Sözel Oturumu Tek Optik (50 Soru)',
           layout: 'single',
           optionCount: 4,
-          perA4: 4,
-          subjects: buildSubjectsFromCounts({ TR: 10, MAT: 10 })
+          perA4: 1,
+          subjects: formSozelSubs
+        };
+        var f3 = {
+          id: 'frm_sayisal40',
+          name: 'LGS Sayısal Oturumu Tek Optik (40 Soru)',
+          layout: 'single',
+          optionCount: 4,
+          perA4: 1,
+          subjects: formSayisalSubs
         };
 
         var totalQ = form90Subs.reduce(function(acc, s) { return acc + s.count; }, 0);
@@ -1423,18 +1490,14 @@
               return parsed;
             }
           }
-        } catch (err) {
-          // Depolama erişilemezse varsayılan duruma düş
-        }
+        } catch (err) {}
         return createDefaultState();
       }
 
       function saveState() {
         try {
           window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        } catch (err) {
-          // Depolama kapalıysa sessizce geç
-        }
+        } catch (err) {}
       }
 
       function showToast(msg) {
@@ -1506,7 +1569,6 @@
         }
       }
 
-      // Menü aç / kapat
       function openDrawer() {
         document.getElementById('side-drawer').classList.remove('hidden');
         document.getElementById('drawer-backdrop').classList.remove('hidden');
@@ -1536,7 +1598,7 @@
         state.currentView = viewName;
         closeDrawer();
 
-        var views = ['tests', 'students', 'classes', 'schools', 'scan', 'forms', 'settings'];
+        var views = ['tests', 'students', 'classes', 'schools', 'scan', 'reports', 'forms', 'settings'];
         views.forEach(function(v) {
           var sec = document.getElementById('view-' + v);
           if (sec) sec.classList.toggle('hidden', v !== viewName);
@@ -1550,7 +1612,7 @@
         renderAll();
       }
 
-      // Net ve 100'lük puan hesaplama
+      // Ders bazlı ve genel net hesaplama
       function evaluateExamAnswers(form, answers, keyArr) {
         var subjects = (form && form.subjects) || [];
         var cursor = 0;
@@ -1558,6 +1620,7 @@
         var numericNet = 0;
         var totalNet = 0;
         var totalQ = 0;
+        var subjectNets = {};
         var wrongDiv = Number(state.settings.wrongRule) || 0;
 
         subjects.forEach(function(sub) {
@@ -1573,6 +1636,8 @@
           }
           var net = c - (wrongDiv > 0 ? w / wrongDiv : 0);
           if (net < 0) net = 0;
+          var roundedNet = Number(net.toFixed(2));
+          subjectNets[sub.code] = roundedNet;
           totalNet += net;
           if (sub.group === 'verbal') verbalNet += net;
           else numericNet += net;
@@ -1582,11 +1647,213 @@
         var score100 = totalQ > 0 ? (totalNet / totalQ) * 100 : 0;
 
         return {
+          subjectNets: subjectNets,
           verbalNet: Number(verbalNet.toFixed(2)),
           numericNet: Number(numericNet.toFixed(2)),
           totalNet: Number(totalNet.toFixed(2)),
           score100: Number(score100.toFixed(1))
         };
+      }
+
+      // LGS 2026 Standart Sapmalı Puanlama Motoru (100 - 500 Tam Puan)
+      function computeLgs2026Standings(scope, verbalTestId, numericTestId) {
+        var vTest = getTestById(verbalTestId);
+        var nTest = getTestById(numericTestId);
+        if (!vTest && !nTest) return { rows: [], stats: {} };
+
+        var vForm = vTest ? getFormById(vTest.formId) : null;
+        var nForm = nTest ? getFormById(nTest.formId) : null;
+
+        var studentPool = state.students.filter(function(st) {
+          if (st.schoolId !== state.activeSchoolId) return false;
+          if (scope === 'class' && state.activeClassId && st.classId !== state.activeClassId) return false;
+          return true;
+        });
+
+        var vResMap = {};
+        if (vTest) {
+          state.results.filter(function(r) { return r.testId === vTest.id; }).forEach(function(r) {
+            vResMap[r.studentId] = r;
+          });
+        }
+        var nResMap = {};
+        if (nTest) {
+          state.results.filter(function(r) { return r.testId === nTest.id; }).forEach(function(r) {
+            nResMap[r.studentId] = r;
+          });
+        }
+
+        var entries = [];
+        studentPool.forEach(function(st) {
+          var vr = vResMap[st.id] || null;
+          var nr = nResMap[st.id] || null;
+          if (!vr && !nr) return;
+
+          var vNets = (vr && vr.subjectNets) ? vr.subjectNets : (vr && vr.answers && vForm ? evaluateExamAnswers(vForm, vr.answers, (vTest.keys && vTest.keys[vr.booklet || 'A']) || []).subjectNets : {});
+          var nNets = (nr && nr.subjectNets) ? nr.subjectNets : (nr && nr.answers && nForm ? evaluateExamAnswers(nForm, nr.answers, (nTest.keys && nTest.keys[nr.booklet || 'A']) || []).subjectNets : {});
+
+          var tr = Number(vNets.TR || 0);
+          var ink = Number(vNets.INK || 0);
+          var din = Number(vNets.DIN || 0);
+          var ing = Number(vNets.ING || 0);
+          var mat = Number(nNets.MAT || 0);
+          var fen = Number(nNets.FEN || 0);
+
+          var verbalNet = Number((tr + ink + din + ing).toFixed(2));
+          var numericNet = Number((mat + fen).toFixed(2));
+          var totalNet = Number((verbalNet + numericNet).toFixed(2));
+          var clsObj = getClassById(st.classId);
+
+          entries.push({
+            student: st,
+            className: clsObj ? clsObj.name : '-',
+            TR: tr, INK: ink, DIN: din, ING: ing,
+            MAT: mat, FEN: fen,
+            verbalNet: verbalNet,
+            numericNet: numericNet,
+            totalNet: totalNet,
+            lgsScore: 100
+          });
+        });
+
+        if (!entries.length) return { rows: [], stats: {} };
+
+        var weights = { TR: 4, MAT: 4, FEN: 4, INK: 1, DIN: 1, ING: 1 };
+        var maxQuestions = { TR: 20, MAT: 20, FEN: 20, INK: 10, DIN: 10, ING: 10 };
+        var codes = ['TR', 'INK', 'DIN', 'ING', 'MAT', 'FEN'];
+        var stats = {};
+
+        codes.forEach(function(code) {
+          var vals = entries.map(function(e) { return e[code]; });
+          var mean = vals.reduce(function(a, b) { return a + b; }, 0) / vals.length;
+          var variance = vals.reduce(function(acc, v) { return acc + Math.pow(v - mean, 2); }, 0) / vals.length;
+          var sd = Math.sqrt(variance);
+          stats[code] = { mean: Number(mean.toFixed(2)), sd: Number(sd.toFixed(2)) };
+        });
+
+        var maxWeightedT = 0;
+        var minWeightedT = 0;
+        codes.forEach(function(code) {
+          var stInfo = stats[code];
+          var w = weights[code];
+          var qMax = maxQuestions[code];
+          var tMax = stInfo.sd > 0.05 ? (50 + 10 * ((qMax - stInfo.mean) / stInfo.sd)) : (50 + 10 * ((qMax - stInfo.mean) / (qMax * 0.25)));
+          var tMin = stInfo.sd > 0.05 ? (50 + 10 * ((0 - stInfo.mean) / stInfo.sd)) : (50 + 10 * ((0 - stInfo.mean) / (qMax * 0.25)));
+          maxWeightedT += w * tMax;
+          minWeightedT += w * tMin;
+        });
+
+        entries.forEach(function(e) {
+          var studentWeightedT = 0;
+          codes.forEach(function(code) {
+            var stInfo = stats[code];
+            var w = weights[code];
+            var qMax = maxQuestions[code];
+            var z = stInfo.sd > 0.05 ? ((e[code] - stInfo.mean) / stInfo.sd) : ((e[code] - stInfo.mean) / (qMax * 0.25));
+            var tVal = 50 + 10 * z;
+            studentWeightedT += w * tVal;
+          });
+
+          var denom = Math.max(0.001, maxWeightedT - minWeightedT);
+          var rawScore = 100 + 400 * ((studentWeightedT - minWeightedT) / denom);
+          rawScore = Math.max(100, Math.min(500, rawScore));
+          e.lgsScore = Number(rawScore.toFixed(3));
+        });
+
+        entries.sort(function(a, b) {
+          if (b.lgsScore !== a.lgsScore) return b.lgsScore - a.lgsScore;
+          return b.totalNet - a.totalNet;
+        });
+
+        return { rows: entries, stats: stats };
+      }
+
+      function renderReportsView() {
+        var scopeSel = document.getElementById('rep-scope-sel');
+        var vSel = document.getElementById('rep-verbal-test');
+        var nSel = document.getElementById('rep-numeric-test');
+        if (!scopeSel || !vSel || !nSel) return;
+
+        var scope = scopeSel.value || 'class';
+        var availTests = state.tests.filter(function(t) {
+          if (t.schoolId !== state.activeSchoolId) return false;
+          if (scope === 'class' && state.activeClassId && t.classId !== state.activeClassId) return false;
+          return true;
+        });
+
+        var prevV = vSel.value;
+        var prevN = nSel.value;
+
+        var optionsHtml = availTests.length
+          ? availTests.map(function(t) {
+              var clsObj = getClassById(t.classId);
+              return '<option value="' + esc(t.id) + '">' + esc(t.name) + (clsObj ? ' (' + esc(clsObj.name) + ')' : '') + '</option>';
+            }).join('')
+          : '<option value="">Sınav Bulunamadı</option>';
+
+        vSel.innerHTML = optionsHtml;
+        nSel.innerHTML = optionsHtml;
+
+        if (availTests.some(function(t) { return t.id === prevV; })) {
+          vSel.value = prevV;
+        } else {
+          var sozelGuess = availTests.find(function(t) {
+            var f = getFormById(t.formId);
+            return f && (f.subjects || []).some(function(s) { return s.group === 'verbal'; });
+          });
+          if (sozelGuess) vSel.value = sozelGuess.id;
+        }
+
+        if (availTests.some(function(t) { return t.id === prevN; })) {
+          nSel.value = prevN;
+        } else {
+          var sayisalGuess = availTests.find(function(t) {
+            var f = getFormById(t.formId);
+            return f && (f.subjects || []).some(function(s) { return s.group === 'numeric'; }) && t.id !== vSel.value;
+          }) || availTests.find(function(t) {
+            var f = getFormById(t.formId);
+            return f && (f.subjects || []).some(function(s) { return s.group === 'numeric'; });
+          });
+          if (sayisalGuess) nSel.value = sayisalGuess.id;
+        }
+
+        var computed = computeLgs2026Standings(scope, vSel.value, nSel.value);
+        document.getElementById('rep-count-pill').textContent = computed.rows.length + ' Öğrenci';
+
+        var statsBar = document.getElementById('rep-subject-stats-bar');
+        var statLabels = { TR: 'Türkçe', INK: 'İnkılap', DIN: 'Din', ING: 'İngilizce', MAT: 'Matematik', FEN: 'Fen' };
+        statsBar.innerHTML = Object.keys(statLabels).map(function(code) {
+          var st = computed.stats[code];
+          if (!st) return '';
+          return '<span class="pill">' + statLabels[code] + ' Ort: ' + st.mean + ' | SS: ' + st.sd + '</span>';
+        }).join('');
+
+        var tbody = document.getElementById('rep-results-tbody');
+        if (!computed.rows.length) {
+          tbody.innerHTML = '<tr><td colspan="14" class="muted">Seçili sınavlarda henüz kaydedilmiş öğrenci sonucu bulunamadı.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = computed.rows.map(function(row, idx) {
+          return (
+            '<tr>' +
+              '<td><b>' + (idx + 1) + '</b></td>' +
+              '<td>' + esc(row.student.no) + '</td>' +
+              '<td>' + esc(row.className) + '</td>' +
+              '<td>' + esc(row.student.name) + '</td>' +
+              '<td>' + row.TR + '</td>' +
+              '<td>' + row.INK + '</td>' +
+              '<td>' + row.DIN + '</td>' +
+              '<td>' + row.ING + '</td>' +
+              '<td><b>' + row.verbalNet + '</b></td>' +
+              '<td>' + row.MAT + '</td>' +
+              '<td>' + row.FEN + '</td>' +
+              '<td><b>' + row.numericNet + '</b></td>' +
+              '<td><b>' + row.totalNet + '</b></td>' +
+              '<td><span class="pill pill-green">' + row.lgsScore.toFixed(3) + '</span></td>' +
+            '</tr>'
+          );
+        }).join('');
       }
 
       // Üst çubuk render
@@ -1663,19 +1930,39 @@
 
       // Yeni test oluşturma formu ve cevap anahtarı önizlemesi
       function getDraftTestSpec() {
-        var preset = document.getElementById('new-test-preset').value || 'lgs90';
+        var preset = document.getElementById('new-test-preset').value || 'lgs_sozel';
         var formWrap = document.getElementById('new-test-form-wrap');
         var customBox = document.getElementById('new-test-custom-box');
 
         formWrap.classList.toggle('hidden', preset !== 'saved');
         customBox.classList.toggle('hidden', preset !== 'custom');
 
-        if (preset === 'lgs90') {
+        if (preset === 'lgs_sozel') {
+          var sozelSubs = buildSubjectsFromCounts({ TR: 20, INK: 10, DIN: 10, ING: 10, MAT: 0, FEN: 0 });
+          return {
+            preset: 'lgs_sozel',
+            name: 'LGS Sözel Oturumu (50 Soru)',
+            layout: 'single',
+            optionCount: 4,
+            subjects: sozelSubs,
+            totalQ: 50
+          };
+        } else if (preset === 'lgs_sayisal') {
+          var sayisalSubs = buildSubjectsFromCounts({ TR: 0, INK: 0, DIN: 0, ING: 0, MAT: 20, FEN: 20 });
+          return {
+            preset: 'lgs_sayisal',
+            name: 'LGS Sayısal Oturumu (40 Soru)',
+            layout: 'single',
+            optionCount: 4,
+            subjects: sayisalSubs,
+            totalQ: 40
+          };
+        } else if (preset === 'lgs90') {
           var lgsSubs = buildSubjectsFromCounts({ TR: 20, INK: 10, DIN: 10, ING: 10, MAT: 20, FEN: 20 });
           return {
             preset: 'lgs90',
-            name: 'LGS Hazır Format (90 Soru)',
-            layout: 'split',
+            name: 'LGS Sözel + Sayısal Birleşik (90 Soru)',
+            layout: 'single',
             optionCount: 4,
             subjects: lgsSubs,
             totalQ: 90
@@ -1688,7 +1975,7 @@
             preset: 'saved',
             formId: selForm ? selForm.id : '',
             name: selForm ? selForm.name : 'Optik Form',
-            layout: selForm ? selForm.layout : 'split',
+            layout: selForm ? selForm.layout : 'single',
             optionCount: selForm ? (selForm.optionCount || 4) : 4,
             subjects: subs,
             totalQ: tq
@@ -1706,7 +1993,7 @@
           return {
             preset: 'custom',
             name: 'Özel Test Formu (' + ctq + ' Soru)',
-            layout: document.getElementById('nt-layout').value || 'split',
+            layout: 'single',
             optionCount: parseInt(document.getElementById('nt-options').value, 10) || 4,
             subjects: cSubs,
             totalQ: ctq
@@ -1756,7 +2043,7 @@
         grid.innerHTML = items.join('');
       }
 
-      // Öğrenciler render (sadece kullanıcının oluşturduğu sınıflar)
+      // Öğrenciler render
       function renderStudentsView() {
         var schoolClasses = getClassesForSchool(state.activeSchoolId);
         var stuClsSel = document.getElementById('stu-class-select');
@@ -1861,7 +2148,7 @@
         var numericTotal = subjects.filter(function(s) { return s.group === 'numeric'; }).reduce(function(a, b) { return a + b.count; }, 0);
         var total = verbalTotal + numericTotal;
         var optionCount = parseInt(document.getElementById('form-options-sel').value, 10) || 4;
-        var layout = document.getElementById('form-layout-sel').value || 'split';
+        var layout = document.getElementById('form-layout-sel').value || 'single';
         var perA4 = parseInt(document.getElementById('form-per-a4-sel').value, 10) || 1;
         var titleVal = document.getElementById('form-title-inp').value.trim();
         var name = titleVal || ('Özel Form (' + total + ' Soru)');
@@ -2345,7 +2632,7 @@
       function loadDraftIntoEditor(form) {
         if (!form) return;
         document.getElementById('form-title-inp').value = form.name;
-        document.getElementById('form-layout-sel').value = form.layout || 'split';
+        document.getElementById('form-layout-sel').value = form.layout || 'single';
         document.getElementById('form-options-sel').value = String(form.optionCount || 4);
         var perSel = document.getElementById('form-per-a4-sel');
         if (perSel) perSel.value = String(form.perA4 || 1);
@@ -2378,7 +2665,7 @@
         }
         listEl.innerHTML = state.forms.map(function(f) {
           var qSum = (f.subjects || []).reduce(function(a, b) { return a + b.count; }, 0);
-          var layText = f.layout === 'split' ? 'Sözel/Sayısal Ayrı' : 'Tek Blok';
+          var layText = f.layout === 'split' ? 'Ayrı 2 Optik' : 'Tek Optik';
           var perText = (f.perA4 || 1) + ' Form/A4';
           var isSelectedOnTest = activeTest && activeTest.formId === f.id;
           return (
@@ -2415,21 +2702,13 @@
         if (!test) {
           infoEl.textContent = 'Önce Testler menüsünden bir test oluşturun veya seçin.';
           gridEl.innerHTML = '';
-          document.getElementById('scan-results-tbody').innerHTML = '<tr><td colspan="6" class="muted">Aktif test yok.</td></tr>';
+          document.getElementById('scan-results-tbody').innerHTML = '<tr><td colspan="7" class="muted">Aktif test yok.</td></tr>';
           return;
         }
 
         var form = getFormById(test.formId);
         var letters = getOptionLetters(form ? form.optionCount : 4);
         var totalQ = (form && form.subjects ? form.subjects : []).reduce(function(a, b) { return a + b.count; }, 0);
-        var sessionBar = document.getElementById('scan-session-bar');
-        var sessionSel = document.getElementById('scan-session-sel');
-        if (sessionBar && sessionSel) {
-          var hasVerbal = (form && form.subjects || []).some(function(s) { return s.group === 'verbal'; });
-          var hasNumeric = (form && form.subjects || []).some(function(s) { return s.group === 'numeric'; });
-          var showSessionSel = form && form.layout === 'split' && hasVerbal && hasNumeric;
-          sessionBar.classList.toggle('hidden', !showSessionSel);
-        }
         infoEl.textContent = test.name + ' • ' + (form ? form.name : '') + ' (' + totalQ + ' Soru, ' + letters.length + ' Şık)';
 
         if (currentScanAnswers.length !== totalQ) {
@@ -2447,7 +2726,7 @@
             }).join('');
             itemsHtml.push(
               '<div class="q-cell">' +
-                '<span style="font-size:12px; font-weight:700;">' + qCounter + '. <span class="muted">' + esc(sub.code) + '</span></span>' +
+                '<span style="font-size:12px; font-weight:700;">' + (i + 1) + '. <span class="muted">' + esc(sub.code) + '</span></span>' +
                 '<div class="opt-group">' + optsHtml + '</div>' +
               '</div>'
             );
@@ -2595,27 +2874,7 @@
           return cols;
         }
 
-        var groups = [];
-        var verbalTotal = form.subjects.filter(function(s) { return s.group === 'verbal'; }).reduce(function(a, b) { return a + b.count; }, 0);
-        if (form.layout === 'split') {
-          var vCols = buildCols(form.subjects.filter(function(s) { return s.group === 'verbal'; }), 1);
-          var nCols = buildCols(form.subjects.filter(function(s) { return s.group === 'numeric'; }), verbalTotal + 1);
-          var sessionEl = document.getElementById('scan-session-sel');
-          var activeSession = sessionEl ? sessionEl.value : 'verbal';
-          if (vCols.length && nCols.length) {
-            if (activeSession === 'numeric') {
-              groups.push({ u0: 0.03, u1: 0.97, cols: nCols });
-            } else {
-              groups.push({ u0: 0.03, u1: 0.97, cols: vCols });
-            }
-          } else if (vCols.length) {
-            groups.push({ u0: 0.03, u1: 0.97, cols: vCols });
-          } else if (nCols.length) {
-            groups.push({ u0: 0.03, u1: 0.97, cols: nCols });
-          }
-        } else {
-          groups.push({ u0: 0.03, u1: 0.97, cols: buildCols(form.subjects, 1) });
-        }
+        var groups = [{ u0: 0.03, u1: 0.97, cols: buildCols(form.subjects, 1) }];
 
         var vTop = 0.145;
         var vBot = 0.975;
@@ -2836,7 +3095,7 @@
             }).join('');
             items.push(
               '<div class="q-cell">' +
-                '<span style="font-size:12px; font-weight:700;">' + qNum + '. <span class="muted">' + esc(sub.code) + '</span></span>' +
+                '<span style="font-size:12px; font-weight:700;">' + (i + 1) + '. <span class="muted">' + esc(sub.code) + '</span></span>' +
                 '<div class="opt-group">' + btns + '</div>' +
               '</div>'
             );
@@ -2854,6 +3113,7 @@
         renderSchoolsView();
         renderFormsView();
         renderScanView();
+        renderReportsView();
         renderSettingsView();
       }
 
@@ -3022,7 +3282,6 @@
 
         document.getElementById('new-test-preset').addEventListener('change', renderNewTestKeyEditor);
         document.getElementById('new-test-form').addEventListener('change', renderNewTestKeyEditor);
-        document.getElementById('nt-layout').addEventListener('change', renderNewTestKeyEditor);
         document.getElementById('nt-options').addEventListener('change', renderNewTestKeyEditor);
         document.getElementById('nt-key-booklet').addEventListener('change', renderNewTestKeyEditor);
 
@@ -3030,15 +3289,25 @@
           inp.addEventListener('input', renderNewTestKeyEditor);
         });
 
-        document.getElementById('btn-nt-fill-lgs').addEventListener('click', function() {
-          var lgsMap = { TR: 20, INK: 10, DIN: 10, ING: 10, MAT: 20, FEN: 20 };
-          Object.keys(lgsMap).forEach(function(code) {
+        function fillCustomSubjectCounts(map) {
+          Object.keys(map).forEach(function(code) {
             var el = document.getElementById('ntq-' + code);
-            if (el) el.value = String(lgsMap[code]);
+            if (el) el.value = String(map[code]);
           });
-          document.getElementById('nt-layout').value = 'split';
           document.getElementById('nt-options').value = '4';
           renderNewTestKeyEditor();
+        }
+
+        document.getElementById('btn-nt-fill-sozel').addEventListener('click', function() {
+          fillCustomSubjectCounts({ TR: 20, INK: 10, DIN: 10, ING: 10, MAT: 0, FEN: 0 });
+        });
+
+        document.getElementById('btn-nt-fill-sayisal').addEventListener('click', function() {
+          fillCustomSubjectCounts({ TR: 0, INK: 0, DIN: 0, ING: 0, MAT: 20, FEN: 20 });
+        });
+
+        document.getElementById('btn-nt-fill-lgs').addEventListener('click', function() {
+          fillCustomSubjectCounts({ TR: 20, INK: 10, DIN: 10, ING: 10, MAT: 20, FEN: 20 });
         });
 
         document.getElementById('nt-key-grid').addEventListener('click', function(e) {
@@ -3165,7 +3434,7 @@
             "Bu belgedeki/görseldeki sınav cevap anahtarını dikkatlice oku. " +
             "İstenen kitapçık: " + booklet + " Kitapçığı (eğer belgede kitapçık ayrımı yoksa mevcut tek cevap anahtarını al). " +
             "Sınav ders sırası ve soru sayıları: " + subjectSummary + " (Toplam " + spec.totalQ + " soru). " +
-            "Dikkat: Belgede her ders 1'den başlayarak numaralandırılmış olabilir (örneğin Türkçe 1-20, İnkılap 1-10, Din 1-10, İngilizce 1-10, Matematik 1-20, Fen 1-20). " +
+            "Dikkat: Belgede her ders 1'den başlayarak numaralandırılmış olabilir. " +
             "Bunları yukarıdaki ders sırasına göre 1'den " + spec.totalQ + "'e kadar ardışık tek bir dizi halinde birleştir. " +
             "Geçerli şıklar yalnızca: " + letters.join(", ") + ". Okunamayan veya boş soru varsa boş string \"\" ver.";
 
@@ -3298,9 +3567,7 @@
               if (inlineParts.length) {
                 parsed = await extractAnswerKeyWithGemini(inlineParts, spec, bk);
               }
-            } catch (aiErr) {
-              // AI erişilemezse yerel metin/OCR ayrıştırıcıya düş
-            }
+            } catch (aiErr) {}
 
             if (!parsed.count) {
               var extracted = isPdf ? await extractTextFromPdfFile(file) : await extractTextFromImageFile(file);
@@ -3328,6 +3595,25 @@
           }
         });
 
+        function findOrCreatePresetForm(presetKey, formTitle, subjects) {
+          var qSum = subjects.reduce(function(a, b) { return a + b.count; }, 0);
+          var existing = state.forms.find(function(f) {
+            var fq = (f.subjects || []).reduce(function(a, b) { return a + b.count; }, 0);
+            return fq === qSum && f.layout === 'single' && (f.optionCount || 4) === 4 && f.name === formTitle;
+          });
+          if (existing) return existing.id;
+          var newFrm = {
+            id: 'frm_' + presetKey + '_' + Date.now(),
+            name: formTitle,
+            layout: 'single',
+            optionCount: 4,
+            perA4: 1,
+            subjects: subjects
+          };
+          state.forms.unshift(newFrm);
+          return newFrm.id;
+        }
+
         document.getElementById('btn-save-new-test').addEventListener('click', function() {
           if (!state.activeClassId) {
             showToast('Önce bir sınıf seçin.');
@@ -3340,33 +3626,24 @@
           }
           var nameVal = document.getElementById('new-test-name').value.trim();
           var targetFormId = '';
+          var defaultTitle = 'Test #' + (state.tests.length + 1);
 
-          if (spec.preset === 'lgs90') {
-            var existingLgs = state.forms.find(function(f) {
-              var q = (f.subjects || []).reduce(function(a, b) { return a + b.count; }, 0);
-              return q === 90 && f.layout === 'split' && (f.optionCount || 4) === 4;
-            });
-            if (existingLgs) {
-              targetFormId = existingLgs.id;
-            } else {
-              var newLgsForm = {
-                id: 'frm_lgs_' + Date.now(),
-                name: '90 Soruluk LGS Formu (Sözel & Sayısal)',
-                layout: 'split',
-                optionCount: 4,
-                perA4: 1,
-                subjects: spec.subjects
-              };
-              state.forms.unshift(newLgsForm);
-              targetFormId = newLgsForm.id;
-            }
+          if (spec.preset === 'lgs_sozel') {
+            targetFormId = findOrCreatePresetForm('sozel', 'LGS Sözel Oturumu Tek Optik (50 Soru)', spec.subjects);
+            defaultTitle = 'LGS Sözel Deneme #' + (state.tests.length + 1);
+          } else if (spec.preset === 'lgs_sayisal') {
+            targetFormId = findOrCreatePresetForm('sayisal', 'LGS Sayısal Oturumu Tek Optik (40 Soru)', spec.subjects);
+            defaultTitle = 'LGS Sayısal Deneme #' + (state.tests.length + 1);
+          } else if (spec.preset === 'lgs90') {
+            targetFormId = findOrCreatePresetForm('lgs90', 'LGS Birleşik Tek Optik (90 Soru)', spec.subjects);
+            defaultTitle = 'LGS Birleşik Deneme #' + (state.tests.length + 1);
           } else if (spec.preset === 'saved') {
             targetFormId = spec.formId || (state.forms[0] ? state.forms[0].id : '');
           } else {
             var customForm = {
               id: 'frm_cst_' + Date.now(),
               name: (nameVal || 'Özel Test') + ' Formu (' + spec.totalQ + ' Soru)',
-              layout: spec.layout,
+              layout: 'single',
               optionCount: spec.optionCount,
               perA4: 1,
               subjects: spec.subjects
@@ -3385,7 +3662,7 @@
             schoolId: state.activeSchoolId,
             classId: state.activeClassId,
             formId: targetFormId,
-            name: nameVal || (spec.preset === 'lgs90' ? 'LGS Deneme #' + (state.tests.length + 1) : 'Test #' + (state.tests.length + 1)),
+            name: nameVal || defaultTitle,
             keys: { A: keyA, B: keyB }
           };
 
@@ -3399,6 +3676,52 @@
 
         document.getElementById('btn-go-scan').addEventListener('click', function() {
           navigateTo('scan');
+        });
+
+        document.getElementById('btn-go-reports').addEventListener('click', function() {
+          navigateTo('reports');
+        });
+
+        document.getElementById('btn-open-lgs-merge').addEventListener('click', function() {
+          navigateTo('reports');
+        });
+
+        ['rep-scope-sel', 'rep-verbal-test', 'rep-numeric-test'].forEach(function(id) {
+          var el = document.getElementById(id);
+          if (el) el.addEventListener('change', renderReportsView);
+        });
+
+        document.getElementById('btn-export-lgs-csv').addEventListener('click', function() {
+          var scope = document.getElementById('rep-scope-sel').value || 'class';
+          var vId = document.getElementById('rep-verbal-test').value;
+          var nId = document.getElementById('rep-numeric-test').value;
+          var computed = computeLgs2026Standings(scope, vId, nId);
+          if (!computed.rows.length) {
+            showToast('Dışa aktarılacak LGS sonucu yok.');
+            return;
+          }
+          var lines = ['Sira;No;Sinif;Ad Soyad;Turkce Net;Inkilap Net;Din Net;Ingilizce Net;Sozel Net;Matematik Net;Fen Net;Sayisal Net;Toplam Net;LGS 2026 Puan (500)'];
+          computed.rows.forEach(function(r, idx) {
+            lines.push([
+              idx + 1,
+              r.student.no,
+              r.className,
+              r.student.name,
+              String(r.TR).replace('.', ','),
+              String(r.INK).replace('.', ','),
+              String(r.DIN).replace('.', ','),
+              String(r.ING).replace('.', ','),
+              String(r.verbalNet).replace('.', ','),
+              String(r.MAT).replace('.', ','),
+              String(r.FEN).replace('.', ','),
+              String(r.numericNet).replace('.', ','),
+              String(r.totalNet).replace('.', ','),
+              String(r.lgsScore.toFixed(3)).replace('.', ',')
+            ].join(';'));
+          });
+          var blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+          triggerCrossPlatformDownload(blob, 'LGS_2026_Standart_Sapmali_Sonuclar.csv');
+          showToast('LGS 2026 sonuç listesi indirildi.');
         });
 
         // Öğrenci ekleme
@@ -3731,6 +4054,9 @@
             id: 'res_' + Date.now(),
             testId: test.id,
             studentId: stuId,
+            booklet: bk,
+            answers: currentScanAnswers.slice(),
+            subjectNets: evalRes.subjectNets,
             verbalNet: evalRes.verbalNet,
             numericNet: evalRes.numericNet,
             totalNet: evalRes.totalNet,
@@ -3744,6 +4070,7 @@
 
           saveState();
           renderScanView();
+          renderReportsView();
           showToast('Sonuç kaydedildi (' + evalRes.totalNet + ' Net / ' + evalRes.score100 + ' Puan).');
         });
 
@@ -3917,6 +4244,7 @@
             state.results = state.results.filter(function(r) { return r.id !== id; });
             saveState();
             renderScanView();
+            renderReportsView();
             showToast('Sonuç silindi.');
           }
         });
