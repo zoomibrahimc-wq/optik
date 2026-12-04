@@ -1861,61 +1861,60 @@
         ensureValidSelection();
         var school = getSchoolById(state.activeSchoolId);
         var cls = getClassById(state.activeClassId);
-        var test = getTestById(state.activeExamId);
+        var exam = getTestById(state.activeExamId);
 
         document.getElementById('top-context-sub').textContent =
-          (school ? school.name : '-') + ' • ' +
-          (cls ? cls.name : 'Sınıf Yok') + ' • ' +
-          (test ? test.name : 'Test Yok');
+          (school ? school.name : 'Okul Yok') + ' • ' + (cls ? cls.name : 'Sınıf Yok') + ' • ' + (exam ? exam.name : 'Test Yok');
 
         var clsSel = document.getElementById('top-class-select');
         var schoolClasses = getClassesForSchool(state.activeSchoolId);
         clsSel.innerHTML = schoolClasses.length
-          ? schoolClasses.map(function(c) {
-              return '<option value="' + esc(c.id) + '"' + (c.id === state.activeClassId ? ' selected' : '') + '>' + esc(c.name) + '</option>';
-            }).join('')
+          ? schoolClasses.map(function(c) { return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; }).join('')
           : '<option value="">Sınıf Yok</option>';
+        if (state.activeClassId) clsSel.value = state.activeClassId;
 
         var exSel = document.getElementById('top-exam-select');
         var ctxTests = getTestsForContext(state.activeSchoolId, state.activeClassId);
         exSel.innerHTML = ctxTests.length
-          ? ctxTests.map(function(t) {
-              return '<option value="' + esc(t.id) + '"' + (t.id === state.activeExamId ? ' selected' : '') + '>' + esc(t.name) + '</option>';
-            }).join('')
+          ? ctxTests.map(function(t) { return '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>'; }).join('')
           : '<option value="">Test Yok</option>';
+        if (state.activeExamId) exSel.value = state.activeExamId;
       }
 
-      // Testler render
+      // Testler ekranı render
       function renderTestsView() {
+        var ctxTests = getTestsForContext(state.activeSchoolId, state.activeClassId);
+        var activeTest = getTestById(state.activeExamId);
+
+        document.getElementById('active-test-badge').textContent =
+          'Aktif Test: ' + (activeTest ? activeTest.name : 'Seçilmedi');
+        document.getElementById('tests-count-pill').textContent = ctxTests.length + ' Test';
+
         var formSel = document.getElementById('new-test-form');
+        var prevFormVal = formSel.value;
         formSel.innerHTML = state.forms.map(function(f) {
           var qSum = (f.subjects || []).reduce(function(a, b) { return a + b.count; }, 0);
-          var optCnt = f.optionCount || 4;
-          return '<option value="' + esc(f.id) + '">' + esc(f.name) + ' (' + qSum + ' Soru, ' + optCnt + ' Şık)</option>';
+          return '<option value="' + esc(f.id) + '">' + esc(f.name) + ' (' + qSum + ' Soru)</option>';
         }).join('');
-
-        var activeTest = getTestById(state.activeExamId);
-        document.getElementById('active-test-badge').textContent =
-          'Aktif Test: ' + (activeTest ? activeTest.name : 'Yok');
-
-        var list = getTestsForContext(state.activeSchoolId, state.activeClassId);
-        document.getElementById('tests-count-pill').textContent = list.length + ' Test';
+        if (prevFormVal && state.forms.some(function(f) { return f.id === prevFormVal; })) {
+          formSel.value = prevFormVal;
+        }
 
         var listEl = document.getElementById('tests-list');
-        if (!list.length) {
-          listEl.innerHTML = '<div class="muted">Bu sınıf için henüz test yok. "+ Test Oluştur" ile ekleyebilirsin.</div>';
+        if (!ctxTests.length) {
+          listEl.innerHTML = '<div class="muted">Bu sınıf için henüz test oluşturulmadı. "+ Test Oluştur" butonuna basarak oluşturabilirsiniz.</div>';
           return;
         }
 
-        listEl.innerHTML = list.map(function(t) {
-          var isAct = activeTest && t.id === activeTest.id;
+        listEl.innerHTML = ctxTests.map(function(t) {
+          var isAct = t.id === state.activeExamId;
           var frm = getFormById(t.formId);
-          var qCnt = (frm && frm.subjects ? frm.subjects : []).reduce(function(a, b) { return a + b.count; }, 0);
+          var qSum = frm ? (frm.subjects || []).reduce(function(a, b) { return a + b.count; }, 0) : 0;
           return (
             '<div class="test-item' + (isAct ? ' active' : '') + '">' +
               '<div>' +
                 '<div class="test-title">' + esc(t.name) + '</div>' +
-                '<div class="muted">' + qCnt + ' Soru • Form: ' + esc(frm ? frm.name : '-') + '</div>' +
+                '<div class="muted">' + qSum + ' Soru • Form: ' + esc(frm ? frm.name : '-') + '</div>' +
               '</div>' +
               '<div class="row">' +
                 '<button type="button" class="btn btn-sm" data-act="select-test" data-id="' + esc(t.id) + '">' + (isAct ? 'Seçili' : 'Seç') + '</button>' +
@@ -1928,9 +1927,9 @@
         }).join('');
       }
 
-      // Yeni test oluşturma formu ve cevap anahtarı önizlemesi
+      // Yeni test paneli için aktif soru ve form özelliklerini okur
       function getDraftTestSpec() {
-        var preset = document.getElementById('new-test-preset').value || 'lgs_sozel';
+        var preset = document.getElementById('new-test-preset').value;
         var formWrap = document.getElementById('new-test-form-wrap');
         var customBox = document.getElementById('new-test-custom-box');
 
@@ -1939,66 +1938,33 @@
 
         if (preset === 'lgs_sozel') {
           var sozelSubs = buildSubjectsFromCounts({ TR: 20, INK: 10, DIN: 10, ING: 10, MAT: 0, FEN: 0 });
-          return {
-            preset: 'lgs_sozel',
-            name: 'LGS Sözel Oturumu (50 Soru)',
-            layout: 'single',
-            optionCount: 4,
-            subjects: sozelSubs,
-            totalQ: 50
-          };
-        } else if (preset === 'lgs_sayisal') {
-          var sayisalSubs = buildSubjectsFromCounts({ TR: 0, INK: 0, DIN: 0, ING: 0, MAT: 20, FEN: 20 });
-          return {
-            preset: 'lgs_sayisal',
-            name: 'LGS Sayısal Oturumu (40 Soru)',
-            layout: 'single',
-            optionCount: 4,
-            subjects: sayisalSubs,
-            totalQ: 40
-          };
-        } else if (preset === 'lgs90') {
-          var lgsSubs = buildSubjectsFromCounts({ TR: 20, INK: 10, DIN: 10, ING: 10, MAT: 20, FEN: 20 });
-          return {
-            preset: 'lgs90',
-            name: 'LGS Sözel + Sayısal Birleşik (90 Soru)',
-            layout: 'single',
-            optionCount: 4,
-            subjects: lgsSubs,
-            totalQ: 90
-          };
-        } else if (preset === 'saved') {
-          var selForm = getFormById(document.getElementById('new-test-form').value);
-          var subs = selForm && selForm.subjects ? selForm.subjects : [];
-          var tq = subs.reduce(function(a, b) { return a + b.count; }, 0);
-          return {
-            preset: 'saved',
-            formId: selForm ? selForm.id : '',
-            name: selForm ? selForm.name : 'Optik Form',
-            layout: selForm ? selForm.layout : 'single',
-            optionCount: selForm ? (selForm.optionCount || 4) : 4,
-            subjects: subs,
-            totalQ: tq
-          };
-        } else {
-          var counts = {};
-          SUBJECT_DEFS.forEach(function(def) {
-            var el = document.getElementById('ntq-' + def.code);
-            counts[def.code] = el ? (parseInt(el.value, 10) || 0) : 0;
-          });
-          var cSubs = buildSubjectsFromCounts(counts);
-          var ctq = cSubs.reduce(function(a, b) { return a + b.count; }, 0);
-          var pill = document.getElementById('nt-total-pill');
-          if (pill) pill.textContent = 'Toplam: ' + ctq + ' Soru';
-          return {
-            preset: 'custom',
-            name: 'Özel Test Formu (' + ctq + ' Soru)',
-            layout: 'single',
-            optionCount: parseInt(document.getElementById('nt-options').value, 10) || 4,
-            subjects: cSubs,
-            totalQ: ctq
-          };
+          return { preset: 'lgs_sozel', optionCount: 4, subjects: sozelSubs, totalQ: 50 };
         }
+        if (preset === 'lgs_sayisal') {
+          var sayisalSubs = buildSubjectsFromCounts({ TR: 0, INK: 0, DIN: 0, ING: 0, MAT: 20, FEN: 20 });
+          return { preset: 'lgs_sayisal', optionCount: 4, subjects: sayisalSubs, totalQ: 40 };
+        }
+        if (preset === 'lgs90') {
+          var lgsSubs = buildSubjectsFromCounts({ TR: 20, INK: 10, DIN: 10, ING: 10, MAT: 20, FEN: 20 });
+          return { preset: 'lgs90', optionCount: 4, subjects: lgsSubs, totalQ: 90 };
+        }
+        if (preset === 'saved') {
+          var frm = getFormById(document.getElementById('new-test-form').value);
+          var subs = (frm && frm.subjects) || [];
+          var qSum = subs.reduce(function(a, b) { return a + b.count; }, 0);
+          return { preset: 'saved', formId: frm ? frm.id : '', optionCount: (frm && frm.optionCount) || 4, subjects: subs, totalQ: qSum };
+        }
+
+        var counts = {};
+        SUBJECT_DEFS.forEach(function(def) {
+          var el = document.getElementById('ntq-' + def.code);
+          counts[def.code] = el ? (parseInt(el.value, 10) || 0) : 0;
+        });
+        var cSubs = buildSubjectsFromCounts(counts);
+        var cTotal = cSubs.reduce(function(a, b) { return a + b.count; }, 0);
+        var optCnt = parseInt(document.getElementById('nt-options').value, 10) || 4;
+        document.getElementById('nt-total-pill').textContent = 'Toplam: ' + cTotal + ' Soru';
+        return { preset: 'custom', optionCount: optCnt, subjects: cSubs, totalQ: cTotal };
       }
 
       function renderNewTestKeyEditor() {
@@ -3355,38 +3321,151 @@
           showToast(bk + ' kitapçığı temizlendi.');
         });
 
-        function parseAnswerKeyFromText(rawText, spec) {
+        function parseAnswerKeyFromText(rawText, spec, targetBooklet) {
           var letters = getOptionLetters(spec.optionCount);
           var validSet = letters.join('');
-          var result = new Array(spec.totalQ).fill('');
-          var text = (rawText || '').toUpperCase();
+          var cleanText = (rawText || '').toUpperCase()
+            .replace(/İ/g, 'I').replace(/Ş/g, 'S').replace(/Ğ/g, 'G')
+            .replace(/Ü/g, 'U').replace(/Ö/g, 'O').replace(/Ç/g, 'C');
 
-          var pairRegex = new RegExp('(?:^|[^0-9A-Z])(\\d{1,3})\\s*[\\-\\.\\)\\:\\/\\s]+\\s*([' + validSet + '])(?=$|[^0-9A-Z])', 'g');
-          var match;
-          var numberedHits = 0;
-          while ((match = pairRegex.exec(text)) !== null) {
-            var qNo = parseInt(match[1], 10);
-            var ans = match[2];
-            if (qNo >= 1 && qNo <= spec.totalQ && !result[qNo - 1]) {
-              result[qNo - 1] = ans;
-              numberedHits++;
+          var subjectKeywords = {
+            TR: ['TURKCE', 'SOZEL BOLUM TURKCE'],
+            INK: ['INKILAP', 'T.C.', 'TC INKILAP', 'ATATURKCULUK'],
+            DIN: ['DIN KULTURU', 'DIN', 'AHLAK BILGISI'],
+            ING: ['INGILIZCE', 'YABANCI DIL'],
+            MAT: ['MATEMATIK', 'SAYISAL BOLUM MATEMATIK'],
+            FEN: ['FEN BILIMLERI', 'FEN']
+          };
+
+          var bookletSections = { A: cleanText, B: cleanText };
+          var idxA = cleanText.search(/(?:^|\n|\s)A\s*KITAPCI/);
+          var idxB = cleanText.search(/(?:^|\n|\s)B\s*KITAPCI/);
+          if (idxA !== -1 && idxB !== -1) {
+            if (idxA < idxB) {
+              bookletSections.A = cleanText.slice(idxA, idxB);
+              bookletSections.B = cleanText.slice(idxB);
+            } else {
+              bookletSections.B = cleanText.slice(idxB, idxA);
+              bookletSections.A = cleanText.slice(idxA);
             }
           }
 
-          if (numberedHits < Math.min(5, spec.totalQ)) {
-            var seqRegex = new RegExp('[' + validSet + ']{5,}', 'g');
-            var seqMatches = text.match(seqRegex);
-            if (seqMatches && seqMatches.length) {
-              var combined = seqMatches.join('');
-              var filled = 0;
-              for (var i = 0; i < spec.totalQ && i < combined.length; i++) {
-                result[i] = combined[i];
-                filled++;
+          function extractPairsMap(chunk) {
+            var map = {};
+            var pairRegex = new RegExp('(?:^|[^0-9A-Z])(\\d{1,3})\\s*[\\-\\.\\)\\:\\/\\s]+\\s*([' + validSet + '])(?=$|[^0-9A-Z])', 'g');
+            var m;
+            var hitCount = 0;
+            while ((m = pairRegex.exec(chunk)) !== null) {
+              var q = parseInt(m[1], 10);
+              if (q >= 1 && q <= 120) {
+                if (!map[q]) map[q] = [];
+                map[q].push(m[2]);
+                hitCount++;
               }
-              return { answers: result, count: filled };
             }
+            return { map: map, hitCount: hitCount };
           }
-          return { answers: result, count: numberedHits };
+
+          function parseChunkForSpec(chunk) {
+            var res = new Array(spec.totalQ).fill('');
+            var foundSections = [];
+            spec.subjects.forEach(function(sub) {
+              var kws = subjectKeywords[sub.code] || [];
+              kws.forEach(function(kw) {
+                var pos = chunk.indexOf(kw);
+                if (pos !== -1) {
+                  foundSections.push({ sub: sub, pos: pos });
+                }
+              });
+            });
+
+            var uniqueByCode = {};
+            foundSections.forEach(function(item) {
+              if (!uniqueByCode[item.sub.code] || item.pos < uniqueByCode[item.sub.code].pos) {
+                uniqueByCode[item.sub.code] = item;
+              }
+            });
+            var orderedSections = Object.keys(uniqueByCode).map(function(k) { return uniqueByCode[k]; })
+              .sort(function(a, b) { return a.pos - b.pos; });
+
+            var matchedTotal = 0;
+            if (orderedSections.length >= 2) {
+              var cursor = 0;
+              spec.subjects.forEach(function(sub) {
+                var secIdx = orderedSections.findIndex(function(s) { return s.sub.code === sub.code; });
+                if (secIdx !== -1) {
+                  var startPos = orderedSections[secIdx].pos;
+                  var endPos = (secIdx + 1 < orderedSections.length) ? orderedSections[secIdx + 1].pos : chunk.length;
+                  var subChunk = chunk.slice(startPos, endPos);
+                  var extracted = extractPairsMap(subChunk);
+                  for (var q = 1; q <= sub.count; q++) {
+                    if (extracted.map[q] && extracted.map[q][0]) {
+                      res[cursor + q - 1] = extracted.map[q][0];
+                      matchedTotal++;
+                    }
+                  }
+                }
+                cursor += sub.count;
+              });
+              if (matchedTotal > 0) {
+                return { answers: res, count: matchedTotal, mode: 'subject-split' };
+              }
+            }
+
+            var allPairs = extractPairsMap(chunk);
+            var isRestartingPerSubject = spec.subjects.length > 1 && allPairs.map[1] && allPairs.map[1].length >= 2;
+            if (isRestartingPerSubject) {
+              var subCursor = 0;
+              spec.subjects.forEach(function(sub, sIdx) {
+                for (var q = 1; q <= sub.count; q++) {
+                  if (allPairs.map[q] && allPairs.map[q][sIdx]) {
+                    res[subCursor + q - 1] = allPairs.map[q][sIdx];
+                    matchedTotal++;
+                  }
+                }
+                subCursor += sub.count;
+              });
+              if (matchedTotal > 0) {
+                return { answers: res, count: matchedTotal, mode: 'repeating-numbers' };
+              }
+            }
+
+            for (var qn = 1; qn <= spec.totalQ; qn++) {
+              if (allPairs.map[qn] && allPairs.map[qn][0]) {
+                res[qn - 1] = allPairs.map[qn][0];
+                matchedTotal++;
+              }
+            }
+
+            if (matchedTotal < Math.min(5, spec.totalQ)) {
+              var seqRegex = new RegExp('[' + validSet + ']{5,}', 'g');
+              var seqMatches = chunk.match(seqRegex);
+              if (seqMatches && seqMatches.length) {
+                var combined = seqMatches.join('');
+                var filled = 0;
+                for (var i = 0; i < spec.totalQ && i < combined.length; i++) {
+                  res[i] = combined[i];
+                  filled++;
+                }
+                return { answers: res, count: filled, mode: 'sequence' };
+              }
+            }
+            return { answers: res, count: matchedTotal, mode: 'linear' };
+          }
+
+          var resA = parseChunkForSpec(bookletSections.A);
+          var resB = (idxA !== -1 && idxB !== -1) ? parseChunkForSpec(bookletSections.B) : { answers: [], count: 0 };
+          var primary = targetBooklet === 'B' ? (resB.count ? resB : resA) : resA;
+
+          return {
+            answers: primary.answers,
+            count: primary.count,
+            A: resA.answers,
+            countA: resA.count,
+            B: resB.answers,
+            countB: resB.count,
+            hasBothBooklets: idxA !== -1 && idxB !== -1 && resA.count > 0 && resB.count > 0
+          };
         }
 
         function fileToBase64(file) {
@@ -3427,16 +3506,17 @@
           var apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=" + apiKey;
           var letters = getOptionLetters(spec.optionCount);
           var subjectSummary = spec.subjects.map(function(s) {
-            return s.name + " (" + s.count + " soru)";
+            return s.name + " (tam " + s.count + " soru)";
           }).join(", ");
 
           var prompt =
-            "Bu belgedeki/görseldeki sınav cevap anahtarını dikkatlice oku. " +
-            "İstenen kitapçık: " + booklet + " Kitapçığı (eğer belgede kitapçık ayrımı yoksa mevcut tek cevap anahtarını al). " +
-            "Sınav ders sırası ve soru sayıları: " + subjectSummary + " (Toplam " + spec.totalQ + " soru). " +
-            "Dikkat: Belgede her ders 1'den başlayarak numaralandırılmış olabilir. " +
-            "Bunları yukarıdaki ders sırasına göre 1'den " + spec.totalQ + "'e kadar ardışık tek bir dizi halinde birleştir. " +
-            "Geçerli şıklar yalnızca: " + letters.join(", ") + ". Okunamayan veya boş soru varsa boş string \"\" ver.";
+            "Bu belgedeki/görseldeki sınav cevap anahtarını dikkatlice analiz et.\n" +
+            "HEDEF OTURUM DERSLERİ VE SORU SAYILARI: " + subjectSummary + " -> TOPLAM TAM " + spec.totalQ + " SORU.\n" +
+            "KURALLAR:\n" +
+            "1. Belgede hem Sözel hem Sayısal dersler varsa, YALNIZCA yukarıdaki hedef oturumda listelenen derslerin cevaplarını al, diğer oturumun derslerini kesinlikle listeye ekleme!\n" +
+            "2. Her ders belgede 1'den başlayarak numaralandırılmış olabilir. Yukarıdaki ders sırasına göre her dersin tam soru sayısı kadar cevabını sırayla birleştirip toplam " + spec.totalQ + " elemanlı dizi oluştur.\n" +
+            "3. Belgede hem A Kitapçığı hem B Kitapçığı varsa ikisini de ayrı ayrı çıkar (answersA ve answersB). Tek kitapçık varsa answersA'ya yaz ve answersB'yi boş dizi [] bırak.\n" +
+            "4. Geçerli şıklar yalnızca: " + letters.join(", ") + ". Okunamayan soru varsa boş string \"\" koy.";
 
           var parts = [{ text: prompt }].concat(inlineParts.map(function(img) {
             return { inlineData: { mimeType: img.mimeType, data: img.data } };
@@ -3449,13 +3529,17 @@
               responseSchema: {
                 type: "OBJECT",
                 properties: {
-                  bookletFound: { type: "STRING" },
-                  answers: {
+                  detectedBooklets: { type: "STRING" },
+                  answersA: {
+                    type: "ARRAY",
+                    items: { type: "STRING" }
+                  },
+                  answersB: {
                     type: "ARRAY",
                     items: { type: "STRING" }
                   }
                 },
-                required: ["answers"]
+                required: ["answersA", "answersB"]
               }
             }
           };
@@ -3476,17 +3560,35 @@
                 data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
               if (!jsonText) throw new Error("Boş yanıt");
               var parsed = JSON.parse(jsonText);
-              var rawArr = Array.isArray(parsed.answers) ? parsed.answers : [];
-              var cleanArr = new Array(spec.totalQ).fill('');
-              var count = 0;
-              for (var i = 0; i < spec.totalQ && i < rawArr.length; i++) {
-                var ch = String(rawArr[i] || '').trim().toUpperCase();
-                if (letters.indexOf(ch) !== -1) {
-                  cleanArr[i] = ch;
-                  count++;
+
+              function normalizeKeyArray(rawList) {
+                var arr = Array.isArray(rawList) ? rawList : [];
+                var out = new Array(spec.totalQ).fill('');
+                var validCnt = 0;
+                for (var i = 0; i < spec.totalQ && i < arr.length; i++) {
+                  var ch = String(arr[i] || '').trim().toUpperCase();
+                  if (letters.indexOf(ch) !== -1) {
+                    out[i] = ch;
+                    validCnt++;
+                  }
                 }
+                return { arr: out, count: validCnt };
               }
-              return { answers: cleanArr, count: count };
+
+              var normA = normalizeKeyArray(parsed.answersA);
+              var normB = normalizeKeyArray(parsed.answersB);
+              var hasBoth = normA.count > 0 && normB.count > 0;
+              var primary = (booklet === 'B' && normB.count > 0) ? normB : normA;
+
+              return {
+                answers: primary.arr,
+                count: primary.count,
+                A: normA.arr,
+                countA: normA.count,
+                B: normB.arr,
+                countB: normB.count,
+                hasBothBooklets: hasBoth
+              };
             } catch (err) {
               lastErr = err;
               if (attempt < delays.length) {
@@ -3552,9 +3654,9 @@
           var bk = document.getElementById('nt-key-booklet').value || 'A';
           var isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 
-          statusEl.textContent = '⏳ Cevap anahtarı analiz ediliyor, lütfen bekleyin...';
+          statusEl.textContent = '⏳ Cevap anahtarı soru sayısı (' + spec.totalQ + ') ve kitapçığa göre analiz ediliyor...';
           try {
-            var parsed = { answers: [], count: 0 };
+            var parsed = { answers: [], count: 0, countA: 0, countB: 0, hasBothBooklets: false };
 
             try {
               var inlineParts = [];
@@ -3571,20 +3673,36 @@
 
             if (!parsed.count) {
               var extracted = isPdf ? await extractTextFromPdfFile(file) : await extractTextFromImageFile(file);
-              parsed = parseAnswerKeyFromText(extracted, spec);
+              parsed = parseAnswerKeyFromText(extracted, spec, bk);
             }
 
             if (parsed.count > 0) {
-              for (var i = 0; i < spec.totalQ; i++) {
-                if (parsed.answers[i]) {
-                  draftTestKeys[bk][i] = parsed.answers[i];
+              if (parsed.hasBothBooklets) {
+                for (var i = 0; i < spec.totalQ; i++) {
+                  if (parsed.A[i]) draftTestKeys.A[i] = parsed.A[i];
+                  if (parsed.B[i]) draftTestKeys.B[i] = parsed.B[i];
                 }
+                renderNewTestKeyEditor();
+                var diffWarn = (parsed.countA !== spec.totalQ || parsed.countB !== spec.totalQ)
+                  ? ' ⚠️ Eksik soruları alttan kontrol edin.'
+                  : ' Tam uyumlu!';
+                statusEl.textContent = '✅ A (' + parsed.countA + '/' + spec.totalQ + ') ve B (' + parsed.countB + '/' + spec.totalQ + ') kitapçığı birlikte yüklendi.' + diffWarn;
+                showToast('A ve B kitapçığı cevap anahtarı aktarıldı.');
+              } else {
+                for (var j = 0; j < spec.totalQ; j++) {
+                  if (parsed.answers[j]) {
+                    draftTestKeys[bk][j] = parsed.answers[j];
+                  }
+                }
+                renderNewTestKeyEditor();
+                var matchInfo = parsed.count === spec.totalQ
+                  ? ' Soru sayısı tam uyumlu (' + spec.totalQ + '/' + spec.totalQ + ').'
+                  : ' ⚠️ Dikkat: ' + parsed.count + '/' + spec.totalQ + ' soru eşleşti, eksik soruları kontrol edin.';
+                statusEl.textContent = '✅ ' + bk + ' Kitapçığı: ' + parsed.count + ' / ' + spec.totalQ + ' soru aktarıldı.' + matchInfo;
+                showToast(parsed.count + '/' + spec.totalQ + ' cevap ' + bk + ' kitapçığına yüklendi.');
               }
-              renderNewTestKeyEditor();
-              statusEl.textContent = '✅ ' + parsed.count + ' / ' + spec.totalQ + ' soru ' + bk + ' kitapçığına aktarıldı (' + file.name + ').';
-              showToast(parsed.count + ' cevap başarıyla yüklendi.');
             } else {
-              statusEl.textContent = '⚠️ Dosyadan net cevap şıkkı bulunamadı. Daha net bir görsel/PDF deneyin veya metin yapıştırın.';
+              statusEl.textContent = '⚠️ Dosyadan ' + spec.totalQ + ' soruluk oturuma uygun cevap şıkkı bulunamadı. Daha net görsel/PDF deneyin veya metin yapıştırın.';
               showToast('Cevap şıkları ayrıştırılamadı.');
             }
           } catch (err) {
