@@ -3340,6 +3340,17 @@
             }
           }
 
+          var wantsOnlyNumeric = spec.subjects.every(function(s) { return s.group === 'numeric'; });
+          var wantsOnlyVerbal = spec.subjects.every(function(s) { return s.group === 'verbal'; });
+
+          // Eğer sadece Sayısal isteniyorsa ve belgede "SAYISAL" başlığı varsa doğrudan Sayısal bölümünden başla
+          if (wantsOnlyNumeric) {
+            var sayIdx = sectionText.search(/(?:^|\n|\s)SAYISAL(?:\s+BOLUM|\s+OTURUM|\b)/);
+            if (sayIdx !== -1) {
+              sectionText = sectionText.slice(sayIdx);
+            }
+          }
+
           // Tüm (soruNo, şık) çiftlerini çıkar
           var pairs = [];
           var map = {};
@@ -3353,9 +3364,6 @@
               map[q].push(m[2]);
             }
           }
-
-          var wantsOnlyNumeric = spec.subjects.every(function(s) { return s.group === 'numeric'; });
-          var wantsOnlyVerbal = spec.subjects.every(function(s) { return s.group === 'verbal'; });
 
           // YÖNTEM 1: Sütun bazlı bloklar (1..20 Türkçe, 1..10 İnkılap, 1..10 Din, 1..10 İngilizce, 1..20 Mat, 1..20 Fen)
           var blocks = [];
@@ -3399,7 +3407,7 @@
               }
               cursorBlk += sub.count;
             });
-            if (matchedBlk >= Math.min(spec.totalQ, 25)) {
+            if (matchedBlk >= spec.totalQ) {
               return { answers: resBlk, count: matchedBlk };
             }
           }
@@ -3412,13 +3420,23 @@
             // Sözel 4 sütun + Sayısal 2 sütun = 6 sütunlu tabloda sadece Sayısal seçildiyse ilk 4 sütunu atla
             if (wantsOnlyNumeric && map[1].length >= 6) {
               colOffset = 4;
+            } else if (wantsOnlyNumeric && map[1].length >= 4 && (!map[11] || map[11].length <= 3)) {
+              // Sözel (4 sütun) ve Sayısal (2 sütun) aynı sayfada ama ayrı tablolar halinde alt alta ise:
+              // 1..10 arası 6 kez (4 sözel + 2 sayısal), 11..20 arası 3 kez (Türkçe + Mat + Fen) görünür
+              colOffset = 4;
             }
             var cursorRow = 0;
             spec.subjects.forEach(function(sub, sIdx) {
               var colIdx = sIdx + colOffset;
               for (var q = 1; q <= sub.count; q++) {
-                if (map[q] && map[q][colIdx]) {
-                  resRow[cursorRow + q - 1] = map[q][colIdx];
+                var rowVals = map[q] || [];
+                // Eğer üstte 10 soruluk sözel dersler bittiği için 11-20 satırlarında sütun sayısı azaldıysa sondan hizala
+                var effectiveIdx = colIdx;
+                if (wantsOnlyNumeric && q > 10 && rowVals.length >= 2 && rowVals.length < colIdx + 1) {
+                  effectiveIdx = rowVals.length - (spec.subjects.length - sIdx);
+                }
+                if (effectiveIdx >= 0 && rowVals[effectiveIdx]) {
+                  resRow[cursorRow + q - 1] = rowVals[effectiveIdx];
                   matchedRow++;
                 }
               }
