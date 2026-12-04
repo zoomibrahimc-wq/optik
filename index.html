@@ -2,7 +2,12 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Optik Okuyucu">
   <title>Optik Form &amp; Sınav Sistemi</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
@@ -434,6 +439,29 @@
       padding: 10px;
     }
 
+    .section-box-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 13px;
+      margin-bottom: 8px;
+    }
+
+    .subject-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .subject-row .inp {
+      width: 84px;
+      text-align: center;
+    }
+
     /* Görsel optik form önizleme kağıdı (Tek A4 sayfaya sığacak sıkı düzen) */
     .form-sheet-preview {
       background: #ffffff;
@@ -539,27 +567,11 @@
       }
     }
 
-    .sheet-groups {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 8px;
-      align-items: start;
-    }
-
     .sheet-group-box {
       border: 1px solid #94a3b8;
       border-radius: 6px;
       padding: 6px;
       background: #f8fafc;
-    }
-
-    .sheet-group-title {
-      font-size: 11px;
-      font-weight: 800;
-      margin-bottom: 5px;
-      padding-bottom: 3px;
-      border-bottom: 1px solid #cbd5e1;
-      color: #0f172a;
     }
 
     .sheet-cols {
@@ -583,16 +595,6 @@
       margin: 0 0 3px;
       padding-bottom: 2px;
       border-bottom: 1px solid #e2e8f0;
-    }
-
-    .bubble-line {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 4px;
-      font-size: 10px;
-      font-weight: 700;
-      margin-bottom: 2px;
     }
 
     .bubble-qno {
@@ -703,6 +705,54 @@
       max-width: 92vw;
     }
   </style>
+  <script>
+    // Android Chrome "Yükle" (PWA) desteğini tek dosyada aktif eden dinamik ikon ve manifest
+    (function setupPwaInstallSupport() {
+      try {
+        var iconSvg =
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">' +
+            '<rect width="512" height="512" rx="112" fill="#0f172a"/>' +
+            '<rect x="68" y="68" width="376" height="376" rx="48" fill="#1e293b" stroke="#38bdf8" stroke-width="18"/>' +
+            '<circle cx="176" cy="186" r="34" fill="#2563eb"/>' +
+            '<circle cx="256" cy="186" r="34" fill="none" stroke="#94a3b8" stroke-width="14"/>' +
+            '<circle cx="336" cy="186" r="34" fill="none" stroke="#94a3b8" stroke-width="14"/>' +
+            '<circle cx="176" cy="276" r="34" fill="none" stroke="#94a3b8" stroke-width="14"/>' +
+            '<circle cx="256" cy="276" r="34" fill="#16a34a"/>' +
+            '<circle cx="336" cy="276" r="34" fill="none" stroke="#94a3b8" stroke-width="14"/>' +
+            '<rect x="136" y="346" width="240" height="24" rx="12" fill="#38bdf8"/>' +
+          '</svg>';
+        var iconDataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvg);
+
+        var appleLink = document.createElement('link');
+        appleLink.rel = 'apple-touch-icon';
+        appleLink.href = iconDataUrl;
+        document.head.appendChild(appleLink);
+
+        var pageUrl = window.location.href.split('#')[0];
+        var scopeUrl = pageUrl.substring(0, pageUrl.lastIndexOf('/') + 1);
+        var manifestObj = {
+          name: 'Optik Form & Sınav Sistemi',
+          short_name: 'Optik Okuyucu',
+          description: 'Canlı kamera ile optik form okuma ve sınav değerlendirme sistemi',
+          start_url: pageUrl,
+          scope: scopeUrl,
+          display: 'standalone',
+          orientation: 'portrait',
+          background_color: '#0f172a',
+          theme_color: '#0f172a',
+          icons: [
+            { src: iconDataUrl, sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+            { src: iconDataUrl, sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }
+          ]
+        };
+        var manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' });
+        var manifestLink = document.createElement('link');
+        manifestLink.rel = 'manifest';
+        manifestLink.href = URL.createObjectURL(manifestBlob);
+        document.head.appendChild(manifestLink);
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
   <!-- Üst Menü ve Bağlam Çubuğu -->
@@ -715,6 +765,7 @@
       </div>
     </div>
     <div class="topbar-right">
+      <button type="button" id="btn-pwa-install" class="btn btn-sm btn-primary hidden" style="min-height:34px; padding:4px 9px; font-size:11px;">📲 Yükle</button>
       <select id="top-class-select" class="ctx-select" aria-label="Aktif Sınıf"></select>
       <select id="top-exam-select" class="ctx-select" aria-label="Aktif Test"></select>
     </div>
@@ -1246,6 +1297,22 @@
       var autoLockCooldown = 0;
       var manualAnchors = null; // [TL, TR, ML, MR, BL, BR]
       var draggingAnchorIdx = -1;
+      var deferredInstallPrompt = null;
+
+      // Chrome PWA "Yükle" (beforeinstallprompt) olayını yakala
+      window.addEventListener('beforeinstallprompt', function(e) {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        var instBtn = document.getElementById('btn-pwa-install');
+        if (instBtn) instBtn.classList.remove('hidden');
+      });
+
+      window.addEventListener('appinstalled', function() {
+        deferredInstallPrompt = null;
+        var instBtn = document.getElementById('btn-pwa-install');
+        if (instBtn) instBtn.classList.add('hidden');
+        showToast('Uygulama ana ekrana yüklendi!');
+      });
 
       var SUBJECT_DEFS = [
         { code: 'TR', name: 'Türkçe', group: 'verbal' },
@@ -1920,7 +1987,7 @@
       }
 
       // Android APK / WebView ve masaüstü uyumlu dosya indirme yardımcısı
-      function triggerCrossPlatformDownload(blob, fileName, mimeType) {
+      function triggerCrossPlatformDownload(blob, fileName) {
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
         a.href = url;
@@ -1929,7 +1996,6 @@
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        // Android WebView içinde a.download kısıtlıysa yeni pencerede açma yedeği
         var isAndroidWebView = /Android/i.test(navigator.userAgent || '') && /wv|Version\/\d/i.test(navigator.userAgent || '');
         if (isAndroidWebView) {
           try { window.open(url, '_blank'); } catch (e) {}
@@ -1942,7 +2008,6 @@
         var letters = getOptionLetters(draft.optionCount);
         var perA4 = Math.max(1, parseInt(draft.perA4, 10) || 1);
 
-        // Sözel ve Sayısal ayrı seçildiyse her oturum bağımsız optik form sayfası olur
         var sheetDefinitions = [];
         if (draft.layout === 'split') {
           var verbalSubs = draft.subjects.filter(function(s) { return s.group === 'verbal'; });
@@ -1971,7 +2036,6 @@
 
         if (!sheetDefinitions.length) return;
 
-        // Tek A4 dikey sayfa (1240 x 1754 px @150 DPI)
         var W = 1240;
         var H = 1754;
         var pageMargin = perA4 === 1 ? 36 : 24;
@@ -2040,7 +2104,6 @@
             var fw = sw - M * 2;
             var fh = sh - M * 2;
 
-            // 6 Siyah Hizalama Karesi
             ctx.fillStyle = '#0f172a';
             var mk = Math.max(11, Math.round(22 * scale));
             var halfMk = mk / 2;
@@ -2213,7 +2276,6 @@
           return imgBytes;
         }
 
-        // Çok sayfalı A4 PDF (Sözel ayrı sayfa + Sayısal ayrı sayfa veya Tek sayfa)
         var pageImages = sheetDefinitions.map(renderPageJpegBytes);
         var enc = new TextEncoder();
         var chunks = [];
@@ -2276,7 +2338,7 @@
           .toLowerCase()
           .replace(/[^a-z0-9ğüşıöç_-]+/gi, '_')
           .replace(/^_+|_+$/g, '') || 'optik_form';
-        triggerCrossPlatformDownload(pdfBlob, safeFileName + '_A4_' + perA4 + 'li.pdf', 'application/pdf');
+        triggerCrossPlatformDownload(pdfBlob, safeFileName + '_A4_' + perA4 + 'li.pdf');
         showToast(pageCount > 1 ? ('Sözel ve Sayısal ayrı 2 sayfa A4 PDF indirildi.') : ('A4 (' + perA4 + ' form/sayfa) PDF indirildi.'));
       }
 
@@ -2453,7 +2515,6 @@
         var br = findDarkestInRegion(Math.floor(w * 0.74), Math.floor(h * 0.74), w - block - 4, h - block - 4, 100);
         if (!tl || !tr || !bl || !br) return null;
 
-        // Orta kenar karelerini köşe doğrusu çevresinde ara (bulunamazsa orta noktayı enterpole et)
         var estMlX = (tl.x + bl.x) * 0.5;
         var estMlY = (tl.y + bl.y) * 0.5;
         var estMrX = (tr.x + br.x) * 0.5;
@@ -2486,7 +2547,6 @@
         return data[idx] * 0.299 + data[idx + 1] * 0.587 + data[idx + 2] * 0.114;
       }
 
-      // 6 Nokta Parçalı Bilineer Eşleme (Üst yarı v <= 0.5 ve Alt yarı v > 0.5 ayrı düzeltilir)
       function readBubblesFromSixAnchors(imageData, w, h, anchors, overlayCtx) {
         var test = getTestById(state.activeExamId);
         if (!test) return false;
@@ -2648,7 +2708,6 @@
         ctx.closePath();
         ctx.stroke();
 
-        // Orta yatay bölme çizgisi
         ctx.setLineDash([5, 5]);
         ctx.beginPath();
         ctx.moveTo(anchors[2].x, anchors[2].y);
@@ -2656,7 +2715,6 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Sürüklenebilir 6 kulp
         anchors.forEach(function(pt, i) {
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, 10, 0, Math.PI * 2);
@@ -2698,7 +2756,6 @@
         } else {
           if (pill) pill.textContent = '6 siyah hizalama karesini kadraja alın...';
           if (forceRead) {
-            // Manuel sürükleme için varsayılan 6 kulp yerleştir
             var padX = Math.round(cv.width * 0.12);
             var padY = Math.round(cv.height * 0.08);
             var midY = Math.round(cv.height * 0.5);
@@ -2885,6 +2942,17 @@
       // Olay bağlantıları
       function bindEvents() {
         bindCanvasAnchorDrag();
+        var instBtn = document.getElementById('btn-pwa-install');
+        if (instBtn) {
+          instBtn.addEventListener('click', function() {
+            if (!deferredInstallPrompt) return;
+            deferredInstallPrompt.prompt();
+            deferredInstallPrompt.userChoice.then(function() {
+              deferredInstallPrompt = null;
+              instBtn.classList.add('hidden');
+            });
+          });
+        }
         document.getElementById('btn-menu-open').addEventListener('click', openDrawer);
         document.getElementById('btn-menu-close').addEventListener('click', closeDrawer);
         document.getElementById('drawer-backdrop').addEventListener('click', closeDrawer);
@@ -3018,14 +3086,12 @@
           showToast(bk + ' kitapçığı temizlendi.');
         });
 
-        // Görsel veya PDF dosyasından cevap anahtarı çıkarma (Gemini AI Vision + Yedek OCR)
         function parseAnswerKeyFromText(rawText, spec) {
           var letters = getOptionLetters(spec.optionCount);
           var validSet = letters.join('');
           var result = new Array(spec.totalQ).fill('');
           var text = (rawText || '').toUpperCase();
 
-          // 1. Yöntem: "1-A", "1. B", "1) C", "1: D", "1 A" gibi numaralı eşleşmeleri yakala
           var pairRegex = new RegExp('(?:^|[^0-9A-Z])(\\d{1,3})\\s*[\\-\\.\\)\\:\\/\\s]+\\s*([' + validSet + '])(?=$|[^0-9A-Z])', 'g');
           var match;
           var numberedHits = 0;
@@ -3038,7 +3104,6 @@
             }
           }
 
-          // 2. Yöntem: Eğer numaralı eşleşme yetersizse ardışık şık dizilerini (en az 5 harf) sırayla al
           if (numberedHits < Math.min(5, spec.totalQ)) {
             var seqRegex = new RegExp('[' + validSet + ']{5,}', 'g');
             var seqMatches = text.match(seqRegex);
@@ -3222,7 +3287,6 @@
           try {
             var parsed = { answers: [], count: 0 };
 
-            // 1. Öncelik: Gemini Vision ile tablo/sütun/kitapçık yapısını akıllı okuma
             try {
               var inlineParts = [];
               if (isPdf) {
@@ -3238,7 +3302,6 @@
               // AI erişilemezse yerel metin/OCR ayrıştırıcıya düş
             }
 
-            // 2. Yedek: Yerel PDF metni veya Tesseract OCR
             if (!parsed.count) {
               var extracted = isPdf ? await extractTextFromPdfFile(file) : await extractTextFromImageFile(file);
               parsed = parseAnswerKeyFromText(extracted, spec);
@@ -3709,7 +3772,7 @@
           });
           var blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
           var csvFile = (test.name || 'sonuclar').replace(/[^a-z0-9ğüşıöç_-]+/gi, '_') + '.csv';
-          triggerCrossPlatformDownload(blob, csvFile, 'text/csv');
+          triggerCrossPlatformDownload(blob, csvFile);
           showToast('Sonuç listesi CSV olarak indirildi.');
         });
 
@@ -3744,7 +3807,7 @@
 
         document.getElementById('btn-backup-json').addEventListener('click', function() {
           var blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-          triggerCrossPlatformDownload(blob, 'optik_sistem_yedek.json', 'application/json');
+          triggerCrossPlatformDownload(blob, 'optik_sistem_yedek.json');
           showToast('Sistem yedeği indirildi.');
         });
 
