@@ -635,7 +635,7 @@
     /* Sınav oku alanı */
     canvas.omr-canvas {
       width: 100%;
-      max-height: 420px;
+      max-height: 460px;
       display: block;
       background: #0b1120;
       border: 1px solid var(--border);
@@ -1345,6 +1345,8 @@
         <div class="row" style="margin-top:12px;">
           <button type="button" id="btn-save-settings" class="btn btn-primary">Ayarları Kaydet</button>
           <button type="button" id="btn-backup-json" class="btn">💾 Yedek İndir (JSON)</button>
+          <label for="inp-restore-json" class="btn" style="margin:0;">📂 Yedek Yükle (JSON)</label>
+          <input id="inp-restore-json" type="file" accept=".json,application/json" class="hidden">
           <button type="button" id="btn-reset-demo" class="btn btn-danger">Verileri Sıfırla</button>
         </div>
       </div>
@@ -2723,31 +2725,38 @@
         }
       }
 
-      // 6 Nokta Hizalama Algılama: [0:SolÜst, 1:SağÜst, 2:SolOrta, 3:SağOrta, 4:SolAlt, 5:SağAlt]
-      // Yalnızca etrafı beyaz kağıtla çevrili gerçek siyah hizalama karelerini seçer (koyu masa arka planını eler)
+      // 6 Nokta Hizalama Algılama: Bağlantılı Bileşen Analizi (Connected Component Labeling)
+      // Gerçek siyah kareleri boyut, karelik oranı, doluluk ve beyaz çevre kontrastıyla tespit eder
       function detectSixAnchors(imageData, w, h) {
         var data = imageData.data;
-        var lumMap = new Float32Array(w * h);
-        var minLum = 255, maxLum = 0;
+        var scale = 2;
+        var sw = Math.floor(w / scale);
+        var sh = Math.floor(h / scale);
+        var n = sw * sh;
+        var lum = new Uint8Array(n);
+        var minL = 255, maxL = 0;
 
-        for (var i = 0, p = 0; i < data.length; i += 4, p++) {
-          var l = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
-          lumMap[p] = l;
-          if (l < minLum) minLum = l;
-          if (l > maxLum) maxLum = l;
+        for (var y = 0; y < sh; y++) {
+          var rowOff = (y * scale) * w;
+          for (var x = 0; x < sw; x++) {
+            var idx = (rowOff + x * scale) * 4;
+            var l = (data[idx] * 77 + data[idx + 1] * 150 + data[idx + 2] * 29) >> 8;
+            lum[y * sw + x] = l;
+            if (l < minL) minL = l;
+            if (l > maxL) maxL = l;
+          }
         }
 
-        // Adaptif parlaklık eşikleri (ışık ortamına göre otomatik uyum)
-        var dynRange = Math.max(40, maxLum - minLum);
-        var darkThresh = minLum + dynRange * 0.34;
-        var paperThresh = minLum + dynRange * 0.56;
+        var dynRange = Math.max(40, maxL - minL);
+        var darkThresh = minL + dynRange * 0.36;
+        var paperThresh = minL + dynRange * 0.56;
 
-        // 1. Beyaz kağıt sınır kutusunu (bounding box) bul ki koyu ahşap masa dışarıda kalsın
-        var pMinX = w, pMaxX = 0, pMinY = h, pMaxY = 0, paperPx = 0;
-        for (var py = 6; py < h - 6; py += 3) {
-          for (var px = 6; px < w - 6; px += 3) {
-            if (lumMap[py * w + px] > paperThresh) {
-              paperPx++;
+        // 1. Beyaz kağıt alanını bul (koyu masa arka planını dışarıda bırak)
+        var pMinX = sw, pMaxX = 0, pMinY = sh, pMaxY = 0, paperCnt = 0;
+        for (var py = 2; py < sh - 2; py += 2) {
+          for (var px = 2; px < sw - 2; px += 2) {
+            if (lum[py * sw + px] > paperThresh) {
+              paperCnt++;
               if (px < pMinX) pMinX = px;
               if (px > pMaxX) pMaxX = px;
               if (py < pMinY) pMinY = py;
@@ -2755,115 +2764,180 @@
             }
           }
         }
-
-        if (paperPx < (w * h) / 45 || (pMaxX - pMinX) < w * 0.32 || (pMaxY - pMinY) < h * 0.32) {
-          pMinX = 8; pMaxX = w - 8; pMinY = 8; pMaxY = h - 8;
+        if (paperCnt < n / 40 || (pMaxX - pMinX) < sw * 0.30 || (pMaxY - pMinY) < sh * 0.30) {
+          pMinX = 2; pMaxX = sw - 3; pMinY = 2; pMaxY = sh - 3;
         } else {
-          pMinX = Math.max(4, pMinX - 8);
-          pMaxX = Math.min(w - 4, pMaxX + 8);
-          pMinY = Math.max(4, pMinY - 8);
-          pMaxY = Math.min(h - 4, pMaxY + 8);
+          pMinX = Math.max(2, pMinX - 4);
+          pMaxX = Math.min(sw - 3, pMaxX + 4);
+          pMinY = Math.max(2, pMinY - 4);
+          pMaxY = Math.min(sh - 3, pMaxY + 4);
         }
 
         var pw = pMaxX - pMinX;
         var ph = pMaxY - pMinY;
-        var r = Math.max(4, Math.round(Math.min(pw, ph) * 0.013));
-        var halo = Math.max(r + 6, Math.round(r * 2.4));
 
-        // Merkezi koyu (kare) ve hemen çevresi açık renk (beyaz kağıt) olan noktayı puanla
-        function findFiducialSquare(x0, y0, x1, y1) {
-          var bestScore = -99999;
-          var bestPt = null;
-          var sx0 = Math.max(halo + 2, Math.floor(x0));
-          var sy0 = Math.max(halo + 2, Math.floor(y0));
-          var sx1 = Math.min(w - halo - 3, Math.floor(x1));
-          var sy1 = Math.min(h - halo - 3, Math.floor(y1));
+        // 2. Kağıt alanı içindeki siyah bağlantılı bileşenleri (kareleri) bul
+        var visited = new Uint8Array(n);
+        var queue = new Int32Array(n);
+        var candidates = [];
 
-          for (var y = sy0; y <= sy1; y += 2) {
-            for (var x = sx0; x <= sx1; x += 2) {
-              var cLum = lumMap[y * w + x];
-              if (cLum > darkThresh) continue;
+        for (var by = pMinY; by <= pMaxY; by++) {
+          for (var bx = pMinX; bx <= pMaxX; bx++) {
+            var pos = by * sw + bx;
+            if (visited[pos] || lum[pos] > darkThresh) continue;
 
-              // İç kare koyuluğu (5x5 örnekleme)
-              var inSum = 0, inCnt = 0;
-              for (var dy = -r; dy <= r; dy += Math.max(1, Math.floor(r / 2))) {
-                for (var dx = -r; dx <= r; dx += Math.max(1, Math.floor(r / 2))) {
-                  inSum += lumMap[(y + dy) * w + (x + dx)];
-                  inCnt++;
+            visited[pos] = 1;
+            var head = 0, tail = 0;
+            queue[tail++] = pos;
+            var cMinX = bx, cMaxX = bx, cMinY = by, cMaxY = by;
+            var sumX = 0, sumY = 0, area = 0;
+
+            while (head < tail) {
+              var cur = queue[head++];
+              var cx = cur % sw;
+              var cy = (cur - cx) / sw;
+              area++;
+              sumX += cx;
+              sumY += cy;
+              if (cx < cMinX) cMinX = cx;
+              if (cx > cMaxX) cMaxX = cx;
+              if (cy < cMinY) cMinY = cy;
+              if (cy > cMaxY) cMaxY = cy;
+
+              if (area > 450) continue; // Çok büyük gölgeleri/çizgileri sınırla
+
+              var nbs = [cur - 1, cur + 1, cur - sw, cur + sw];
+              for (var k = 0; k < 4; k++) {
+                var nb = nbs[k];
+                if (nb >= 0 && nb < n && !visited[nb] && lum[nb] <= darkThresh) {
+                  visited[nb] = 1;
+                  queue[tail++] = nb;
                 }
               }
-              var inAvg = inSum / inCnt;
-              if (inAvg > darkThresh) continue;
-
-              // Çevresindeki 8 halka noktası beyaz kağıt üzerinde olmalı (masa/gölge elenir)
-              var ringVals = [
-                lumMap[(y - halo) * w + x],
-                lumMap[(y + halo) * w + x],
-                lumMap[y * w + (x - halo)],
-                lumMap[y * w + (x + halo)],
-                lumMap[(y - halo) * w + (x - halo)],
-                lumMap[(y - halo) * w + (x + halo)],
-                lumMap[(y + halo) * w + (x - halo)],
-                lumMap[(y + halo) * w + (x + halo)]
-              ];
-              var brightNeighbors = 0;
-              var ringSum = 0;
-              for (var k = 0; k < 8; k++) {
-                ringSum += ringVals[k];
-                if (ringVals[k] > paperThresh) brightNeighbors++;
-              }
-              // En az 4 komşusu beyaz kağıt parlaklığında olmalı
-              if (brightNeighbors < 4) continue;
-
-              var ringAvg = ringSum / 8;
-              var contrast = ringAvg - inAvg;
-              if (contrast > bestScore) {
-                bestScore = contrast;
-                bestPt = { x: x, y: y };
-              }
             }
+
+            var bw = cMaxX - cMinX + 1;
+            var bh = cMaxY - cMinY + 1;
+            if (area < 9 || area > 420) continue;
+            if (bw < 3 || bh < 3 || bw > pw * 0.08 || bh > ph * 0.08) continue;
+
+            // Karelik oranı (aspect ratio) ve doluluk (fill ratio) kontrolü
+            var aspect = bw / bh;
+            if (aspect < 0.55 || aspect > 1.80) continue;
+            var fillRatio = area / (bw * bh);
+            if (fillRatio < 0.55) continue;
+
+            // Çevresindeki 4 yönde beyaz kağıt halkası var mı kontrol et
+            var pad = Math.max(3, Math.round(Math.max(bw, bh) * 0.7));
+            var rx0 = Math.max(1, cMinX - pad);
+            var rx1 = Math.min(sw - 2, cMaxX + pad);
+            var ry0 = Math.max(1, cMinY - pad);
+            var ry1 = Math.min(sh - 2, cMaxY + pad);
+            var midX = Math.round((cMinX + cMaxX) * 0.5);
+            var midY = Math.round((cMinY + cMaxY) * 0.5);
+
+            var borderVals = [
+              lum[ry0 * sw + midX],
+              lum[ry1 * sw + midX],
+              lum[midY * sw + rx0],
+              lum[midY * sw + rx1]
+            ];
+            var brightSides = 0;
+            for (var s = 0; s < 4; s++) {
+              if (borderVals[s] > paperThresh) brightSides++;
+            }
+            if (brightSides < 2) continue;
+
+            candidates.push({
+              x: (sumX / area) * scale,
+              y: (sumY / area) * scale,
+              area: area,
+              score: area * fillRatio * (1 + brightSides * 0.3)
+            });
           }
-          return bestScore > 28 ? bestPt : null;
         }
 
-        // 4 Dış Köşeyi yalnızca kağıt sınırları içindeki köşe bölgelerinde ara
-        var tl = findFiducialSquare(pMinX, pMinY, pMinX + pw * 0.30, pMinY + ph * 0.25);
-        var tr = findFiducialSquare(pMaxX - pw * 0.30, pMinY, pMaxX, pMinY + ph * 0.25);
-        var bl = findFiducialSquare(pMinX, pMaxY - ph * 0.25, pMinX + pw * 0.30, pMaxY);
-        var br = findFiducialSquare(pMaxX - pw * 0.30, pMaxY - ph * 0.25, pMaxX, pMaxY);
+        if (candidates.length < 4) return null;
+
+        // 3. Her hedef bölge için en uygun adayı seç
+        var fullPMinX = pMinX * scale, fullPMaxX = pMaxX * scale;
+        var fullPMinY = pMinY * scale, fullPMaxY = pMaxY * scale;
+        var fullPW = fullPMaxX - fullPMinX;
+        var fullPH = fullPMaxY - fullPMinY;
+
+        function pickCornerCandidate(zoneX0, zoneY0, zoneX1, zoneY1, refX, refY) {
+          var best = null;
+          var bestVal = -999999;
+          for (var i = 0; i < candidates.length; i++) {
+            var c = candidates[i];
+            if (c.x < zoneX0 || c.x > zoneX1 || c.y < zoneY0 || c.y > zoneY1) continue;
+            var distCorner = Math.hypot(c.x - refX, c.y - refY);
+            var val = c.score * 2.5 - distCorner * 0.65;
+            if (val > bestVal) {
+              bestVal = val;
+              best = c;
+            }
+          }
+          return best;
+        }
+
+        var tl = pickCornerCandidate(fullPMinX, fullPMinY, fullPMinX + fullPW * 0.32, fullPMinY + fullPH * 0.28, fullPMinX, fullPMinY);
+        var tr = pickCornerCandidate(fullPMaxX - fullPW * 0.32, fullPMinY, fullPMaxX, fullPMinY + fullPH * 0.28, fullPMaxX, fullPMinY);
+        var bl = pickCornerCandidate(fullPMinX, fullPMaxY - fullPH * 0.28, fullPMinX + fullPW * 0.32, fullPMaxY, fullPMinX, fullPMaxY);
+        var br = pickCornerCandidate(fullPMaxX - fullPW * 0.32, fullPMaxY - fullPH * 0.28, fullPMaxX, fullPMaxY, fullPMaxX, fullPMaxY);
 
         if (!tl || !tr || !bl || !br) return null;
 
-        // Geometri doğrulaması: Üst ve alt kenar genişlikleri makul olmalı
         var topW = Math.hypot(tr.x - tl.x, tr.y - tl.y);
         var botW = Math.hypot(br.x - bl.x, br.y - bl.y);
         var leftH = Math.hypot(bl.x - tl.x, bl.y - tl.y);
         var rightH = Math.hypot(br.x - tr.x, br.y - tr.y);
-        if (topW < pw * 0.45 || botW < pw * 0.45 || leftH < ph * 0.45 || rightH < ph * 0.45) {
+        if (topW < fullPW * 0.45 || botW < fullPW * 0.45 || leftH < fullPH * 0.45 || rightH < fullPH * 0.45) {
           return null;
         }
 
-        // Ortadaki 2 hizalama karesini doğrudan [TL-BL] ve [TR-BR] kenar doğrularının tam ortası çevresinde ara
+        // Ortadaki 2 kareyi doğrudan sol ve sağ kenar orta noktaları yakınında ara
         var estMlX = (tl.x + bl.x) * 0.5;
         var estMlY = (tl.y + bl.y) * 0.5;
         var estMrX = (tr.x + br.x) * 0.5;
         var estMrY = (tr.y + br.y) * 0.5;
-        var midTolX = Math.max(16, Math.round(pw * 0.06));
-        var midTolY = Math.max(22, Math.round(ph * 0.08));
+        var tolX = Math.max(20, fullPW * 0.08);
+        var tolY = Math.max(28, fullPH * 0.12);
 
-        var ml = findFiducialSquare(estMlX - midTolX, estMlY - midTolY, estMlX + midTolX, estMlY + midTolY) || { x: estMlX, y: estMlY };
-        var mr = findFiducialSquare(estMrX - midTolX, estMrY - midTolY, estMrX + midTolX, estMrY + midTolY) || { x: estMrX, y: estMrY };
+        function pickMidCandidate(targetX, targetY) {
+          var best = null;
+          var bestDist = 999999;
+          for (var i = 0; i < candidates.length; i++) {
+            var c = candidates[i];
+            if (Math.abs(c.x - targetX) > tolX || Math.abs(c.y - targetY) > tolY) continue;
+            var d = Math.hypot(c.x - targetX, c.y - targetY);
+            if (d < bestDist) {
+              bestDist = d;
+              best = c;
+            }
+          }
+          return best ? { x: best.x, y: best.y } : { x: targetX, y: targetY };
+        }
 
-        var rawAnchors = [tl, tr, ml, mr, bl, br];
+        var ml = pickMidCandidate(estMlX, estMlY);
+        var mr = pickMidCandidate(estMrX, estMrY);
 
-        // Canlı kamerada titremeyi önlemek için yumuşatma filtresi
+        var rawAnchors = [
+          { x: tl.x, y: tl.y },
+          { x: tr.x, y: tr.y },
+          ml,
+          mr,
+          { x: bl.x, y: bl.y },
+          { x: br.x, y: br.y }
+        ];
+
         if (cameraStream && anchorSmoothBuffer && anchorSmoothBuffer.length === 6) {
           var jump = Math.hypot(rawAnchors[0].x - anchorSmoothBuffer[0].x, rawAnchors[0].y - anchorSmoothBuffer[0].y);
           if (jump < 45) {
-            for (var s = 0; s < 6; s++) {
-              rawAnchors[s] = {
-                x: anchorSmoothBuffer[s].x * 0.65 + rawAnchors[s].x * 0.35,
-                y: anchorSmoothBuffer[s].y * 0.65 + rawAnchors[s].y * 0.35
+            for (var sIdx = 0; sIdx < 6; sIdx++) {
+              rawAnchors[sIdx] = {
+                x: anchorSmoothBuffer[sIdx].x * 0.65 + rawAnchors[sIdx].x * 0.35,
+                y: anchorSmoothBuffer[sIdx].y * 0.65 + rawAnchors[sIdx].y * 0.35
               };
             }
           }
@@ -4364,7 +4438,6 @@
         document.getElementById('btn-cam-snap').addEventListener('click', function() {
           var video = document.getElementById('scan-video');
           if (cameraStream && video.readyState >= 2) {
-            // Canlı kamera karesini yüksek çözünürlüklü görüntü olarak yakala ve dondur
             var snapCv = document.createElement('canvas');
             snapCv.width = video.videoWidth || 1280;
             snapCv.height = video.videoHeight || 960;
@@ -4511,6 +4584,39 @@
           var blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
           triggerCrossPlatformDownload(blob, 'optik_sistem_yedek.json');
           showToast('Sistem yedeği indirildi.');
+        });
+
+        document.getElementById('inp-restore-json').addEventListener('change', function(e) {
+          var file = e.target.files && e.target.files[0];
+          if (!file) return;
+          var reader = new FileReader();
+          reader.onload = function(ev) {
+            try {
+              var imported = JSON.parse(String(ev.target.result || ''));
+              if (!imported || !Array.isArray(imported.schools) || !Array.isArray(imported.classes)) {
+                showToast('Geçersiz yedek dosyası formatı.');
+                return;
+              }
+              state = imported;
+              if (!state.settings) state.settings = { wrongRule: 3, autoNext: true };
+              if (!Array.isArray(state.students)) state.students = [];
+              if (!Array.isArray(state.forms)) state.forms = [];
+              if (!Array.isArray(state.tests)) state.tests = [];
+              if (!Array.isArray(state.results)) state.results = [];
+              if (!Array.isArray(state.history)) state.history = [];
+              ensureValidSelection();
+              currentScanAnswers = [];
+              previewOpen = false;
+              saveState();
+              renderAll();
+              showToast('Yedek başarıyla geri yüklendi!');
+            } catch (err) {
+              showToast('JSON dosyası okunamadı.');
+            } finally {
+              e.target.value = '';
+            }
+          };
+          reader.readAsText(file);
         });
 
         document.getElementById('btn-reset-demo').addEventListener('click', function() {
