@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lgs-optik-offline-v3';
+const CACHE_NAME = 'lgs-optik-offline-v4';
 
 const SHELL_ASSETS = [
   './',
@@ -6,6 +6,11 @@ const SHELL_ASSETS = [
   './manifest.json',
   './css/style.css',
   './icons/icon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-192-maskable.png',
+  './icons/icon-512-maskable.png',
+  './icons/apple-touch-icon.png',
   './js/api.js',
   './js/app.js',
   './js/engine/local_db.js',
