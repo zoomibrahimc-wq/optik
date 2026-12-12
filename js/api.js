@@ -207,23 +207,89 @@ async function buildEnrichedStudentsMap() {
   return map;
 }
 
+function stripLeadingTrailingNoise(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/^[?_\-\s]+|[?_\-\s]+$/g, '');
+}
+
+function matchStudentInBucket(candidates, cleaned) {
+  if (!Array.isArray(candidates) || candidates.length === 0 || !cleaned) return null;
+
+  // 1. Birebir eşleşme (büyük/küçük harf duyarsız)
+  const cleanedLower = cleaned.toLowerCase();
+  const exact = candidates.find((s) => String(s.student_no || '').trim().toLowerCase() === cleanedLower);
+  if (exact) return exact;
+
+  const hasWildcard = cleaned.includes('?') || cleaned.includes('_');
+  if (!hasWildcard) {
+    const digitsOnly = cleaned.replace(/\D/g, '');
+    if (digitsOnly) {
+      const targetNum = digitsOnly.replace(/^0+/, '') || '0';
+      const numericMatches = candidates.filter((s) => {
+        const sDigits = String(s.student_no || '')
+          .trim()
+          .replace(/\D/g, '');
+        return sDigits && (sDigits.replace(/^0+/, '') || '0') === targetNum;
+      });
+      if (numericMatches.length > 0) return numericMatches[0];
+    }
+    return null;
+  }
+
+  // 3. Tek '?' Joker Eşleşmesi (en az 2 bilinen rakam ve benzersiz eşleşme)
+  const patternChars = cleaned
+    .replace(/_/g, '?')
+    .replace(/[^0-9?]/g, '');
+  const knownDigits = (patternChars.match(/[0-9]/g) || []).length;
+  if (patternChars.includes('?') && knownDigits >= 2 && patternChars.length >= 2) {
+    const regexStr =
+      '^' +
+      patternChars
+        .split('')
+        .map((ch) => (ch === '?' ? '[0-9]' : ch))
+        .join('') +
+      '$';
+    const regex = new RegExp(regexStr);
+    const wildMatches = candidates.filter((s) => {
+      const sDigits = String(s.student_no || '')
+        .trim()
+        .replace(/\D/g, '');
+      if (!sDigits) return false;
+      if (regex.test(sDigits)) return true;
+      if (sDigits.length < patternChars.length) {
+        return regex.test(sDigits.padStart(patternChars.length, '0'));
+      }
+      return false;
+    });
+    if (wildMatches.length === 1) return wildMatches[0];
+  }
+
+  return null;
+}
+
+export function findMatchingStudentInList(studentsList, detectedNo, schoolId = null) {
+  const cleaned = stripLeadingTrailingNoise(detectedNo);
+  if (!cleaned || !Array.isArray(studentsList) || studentsList.length === 0) return null;
+
+  if (schoolId !== null && schoolId !== undefined) {
+    const schoolBucket = studentsList.filter((s) => Number(s.school_id) === Number(schoolId));
+    const hit = matchStudentInBucket(schoolBucket, cleaned);
+    if (hit) return hit;
+  }
+  return matchStudentInBucket(studentsList, cleaned);
+}
+
 async function matchStudentByNo(detectedNo, schoolId = null) {
-  const clean = String(detectedNo || '').trim();
-  if (!clean) return null;
+  const cleaned = stripLeadingTrailingNoise(detectedNo);
+  if (!cleaned) return null;
   const [students, classesMap, schoolsMap] = await Promise.all([
     getAll('students'),
     getClassesMap(),
     getSchoolsMap(),
   ]);
-  let match = null;
-  if (schoolId !== null && schoolId !== undefined) {
-    match = students.find(
-      (s) => Number(s.school_id) === Number(schoolId) && String(s.student_no || '').trim() === clean
-    );
-  }
-  if (!match) {
-    match = students.find((s) => String(s.student_no || '').trim() === clean);
-  }
+  const sortedStudents = [...students].sort((a, b) => Number(a.id) - Number(b.id));
+  const match = findMatchingStudentInList(sortedStudents, cleaned, schoolId);
   if (!match) return null;
   const cls = classesMap.get(Number(match.class_id));
   const sch = schoolsMap.get(Number(match.school_id));
@@ -232,6 +298,25 @@ async function matchStudentByNo(detectedNo, schoolId = null) {
     class_name: cls?.name || null,
     school_name: sch?.name || null,
   };
+}
+
+async function recalculateExamCohortScores(examId, sections) {
+  const eid = Number(examId);
+  const allResults = await getAll('exam_results');
+  const examRows = allResults.filter((r) => Number(r.exam_id) === eid);
+  if (examRows.length === 0) return;
+  const groupStats = computeGroupStats(examRows, sections);
+  for (const row of examRows) {
+    const clonedScores = JSON.parse(JSON.stringify(row.section_scores || {}));
+    const calc = calculateLgsScore(clonedScores, sections, groupStats);
+    await put('exam_results', {
+      ...row,
+      section_scores: clonedScores,
+      lgs_score: calc.lgs_score,
+      percentile_estimate: estimatePercentile(calc.lgs_score),
+      scoring_mode: calc.scoring_mode,
+    });
+  }
 }
 
 export const api = {
@@ -1258,6 +1343,131 @@ export const api = {
   },
 
   // Raporlar
+  updateExamResult: async (resultId, payload = {}) => {
+    const rid = Number(resultId);
+    const existing = await getById('exam_results', rid);
+    if (!existing) throw new Error('Sınav sonucu bulunamadı.');
+
+    const examId = Number(existing.exam_id);
+    const { exam } = await getEnrichedExamOrThrow(examId);
+    const sections = exam.sections || [];
+    const answerKey = exam.answer_key_json || {};
+
+    let nextStudentId = existing.student_id ?? null;
+    let nextDetectedNo = String(existing.detected_student_no || '').trim();
+    let nextBooklet = String(existing.booklet || 'A').trim().toUpperCase() || 'A';
+
+    const hasStudentIdProp = Object.prototype.hasOwnProperty.call(payload, 'student_id');
+    if (hasStudentIdProp) {
+      if (payload.student_id !== null && payload.student_id !== undefined && payload.student_id !== '') {
+        const targetSid = Number(payload.student_id);
+        const stu = await getById('students', targetSid);
+        if (!stu) throw new Error('Seçilen öğrenci bulunamadı.');
+
+        const allResults = await getAll('exam_results');
+        const conflict = allResults.find(
+          (r) =>
+            Number(r.exam_id) === examId &&
+            Number(r.student_id) === targetSid &&
+            Number(r.id) !== rid
+        );
+        if (conflict) {
+          if (!payload.replace_existing) {
+            const err = new Error(
+              'Bu öğrencinin bu sınavda zaten kayıtlı bir sonucu var. Üzerine yazmak için onay verin.'
+            );
+            err.status = 409;
+            throw err;
+          }
+          await remove('exam_results', conflict.id);
+        }
+        nextStudentId = targetSid;
+        if (
+          !Object.prototype.hasOwnProperty.call(payload, 'detected_student_no') &&
+          (!nextDetectedNo || nextDetectedNo.includes('?'))
+        ) {
+          nextDetectedNo = String(stu.student_no || '').trim();
+        }
+      } else {
+        nextStudentId = null;
+      }
+    }
+
+    if (
+      Object.prototype.hasOwnProperty.call(payload, 'detected_student_no') &&
+      payload.detected_student_no !== undefined &&
+      payload.detected_student_no !== null
+    ) {
+      nextDetectedNo = String(payload.detected_student_no).trim();
+    }
+
+    let nextSectionScores = existing.section_scores || {};
+    let nextTotalCorrect = existing.total_correct ?? 0;
+    let nextTotalWrong = existing.total_wrong ?? 0;
+    let nextTotalEmpty = existing.total_empty ?? 0;
+    let nextTotalNet = existing.total_net ?? 0;
+
+    if (Object.prototype.hasOwnProperty.call(payload, 'booklet') && payload.booklet) {
+      const candBk = String(payload.booklet).trim().toUpperCase();
+      if (candBk) {
+        nextBooklet = candBk;
+        const scored = scoreStudentAnswers(
+          existing.answers || existing.answers_json || {},
+          answerKey,
+          sections,
+          nextBooklet
+        );
+        nextSectionScores = scored.section_scores;
+        nextTotalCorrect = scored.total_correct;
+        nextTotalWrong = scored.total_wrong;
+        nextTotalEmpty = scored.total_empty;
+        nextTotalNet = scored.total_net;
+      }
+    }
+
+    const updatedRow = await put('exam_results', {
+      ...existing,
+      student_id: nextStudentId,
+      detected_student_no: nextDetectedNo,
+      booklet: nextBooklet,
+      section_scores: nextSectionScores,
+      total_correct: nextTotalCorrect,
+      total_wrong: nextTotalWrong,
+      total_empty: nextTotalEmpty,
+      total_net: nextTotalNet,
+    });
+
+    await recalculateExamCohortScores(examId, sections);
+    const refreshedRow = (await getById('exam_results', rid)) || updatedRow;
+    let studentObj = null;
+    if (refreshedRow.student_id !== null && refreshedRow.student_id !== undefined) {
+      const studentsMap = await buildEnrichedStudentsMap();
+      studentObj = studentsMap[Number(refreshedRow.student_id)] || null;
+    }
+    const fullName = studentObj
+      ? `${studentObj.first_name || ''} ${studentObj.last_name || ''}`.trim()
+      : '';
+
+    return {
+      ...refreshedRow,
+      student_no: studentObj?.student_no || null,
+      student_name: fullName || null,
+      class_name: studentObj?.class_name || null,
+      school_name: studentObj?.school_name || null,
+    };
+  },
+
+  deleteExamResult: async (resultId) => {
+    const rid = Number(resultId);
+    const existing = await getById('exam_results', rid);
+    if (!existing) throw new Error('Sınav sonucu bulunamadı.');
+    const examId = Number(existing.exam_id);
+    const { exam } = await getEnrichedExamOrThrow(examId);
+    await remove('exam_results', rid);
+    await recalculateExamCohortScores(examId, exam.sections || []);
+    return { ok: true, deleted_id: rid, exam_id: examId };
+  },
+
   getExamReport: async (examId) => {
     const eid = Number(examId);
     const [{ exam }, allResults, studentsMap] = await Promise.all([

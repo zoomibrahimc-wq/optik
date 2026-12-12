@@ -699,15 +699,18 @@ export function readLayout(canvas, layoutJson, answerKey = null) {
     const res = evaluateBubbleGroup(gray, w, h, colBubbles, 'value');
     drawGroupOverlay(overlayCtx, w, h, colBubbles, res, 'value');
     const sel = res.selected;
-    if (sel === 'EMPTY' || sel === 'MULTI') {
+    if (sel === 'EMPTY') {
+      studentNoChars.push('_');
+      confSamples.push(0.5);
+    } else if (sel === 'MULTI') {
       studentNoChars.push('?');
-      confSamples.push(sel === 'MULTI' ? 0.35 : 0.5);
+      confSamples.push(0.35);
     } else {
       studentNoChars.push(sel);
       confSamples.push(res.low_confidence ? 0.65 : 1.0);
     }
   }
-  const studentNo = studentNoChars.join('');
+  const studentNo = studentNoChars.join('').replace(/^_+|_+$/g, '').replace(/_/g, '?');
 
   // 2. Kitapçık (A/B)
   let booklet = 'A';

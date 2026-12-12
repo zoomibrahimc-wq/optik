@@ -1024,11 +1024,26 @@ export function buildCombinedLgsReport(
     }
   }
 
+  const normStuNo = (rawNo) => {
+    const c = String(rawNo || '')
+      .trim()
+      .replace(/^[?_\-\s]+|[?_\-\s]+$/g, '');
+    if (!c) return '';
+    if (!c.includes('?') && !c.includes('_')) {
+      const compact = c.replace(/[\s\-]/g, '');
+      const digits = c.replace(/\D/g, '');
+      if (digits && digits === compact) {
+        return digits.replace(/^0+/, '') || '0';
+      }
+    }
+    return c.toLowerCase();
+  };
+
   const getStuKey = (res, prefix) => {
     if (res.student_id !== undefined && res.student_id !== null) {
       return `id:${res.student_id}`;
     }
-    const no = String(res.detected_student_no || '').trim();
+    const no = normStuNo(res.detected_student_no);
     if (no) {
       return `no:${no}`;
     }

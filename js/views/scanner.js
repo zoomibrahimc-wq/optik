@@ -1,5 +1,73 @@
 import { api } from '../api.js';
-import { escapeHtml, formatDate, navigateTo, openModal, registerCleanup, showToast, state } from '../app.js';
+import { closeModal, escapeHtml, formatDate, navigateTo, openModal, registerCleanup, showToast, state } from '../app.js';
+
+function stripStudentNoNoise(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/^[?_\-\s]+|[?_\-\s]+$/g, '');
+}
+
+function matchStudentBucketClient(candidates, cleaned) {
+  if (!Array.isArray(candidates) || candidates.length === 0 || !cleaned) return null;
+
+  const cleanedLower = cleaned.toLowerCase();
+  const exact = candidates.find((s) => String(s.student_no || '').trim().toLowerCase() === cleanedLower);
+  if (exact) return exact;
+
+  const hasWildcard = cleaned.includes('?') || cleaned.includes('_');
+  if (!hasWildcard) {
+    const digitsOnly = cleaned.replace(/\D/g, '');
+    if (digitsOnly) {
+      const targetNum = digitsOnly.replace(/^0+/, '') || '0';
+      const numericMatches = candidates.filter((s) => {
+        const sDigits = String(s.student_no || '')
+          .trim()
+          .replace(/\D/g, '');
+        return sDigits && (sDigits.replace(/^0+/, '') || '0') === targetNum;
+      });
+      if (numericMatches.length > 0) return numericMatches[0];
+    }
+    return null;
+  }
+
+  const patternChars = cleaned.replace(/_/g, '?').replace(/[^0-9?]/g, '');
+  const knownDigits = (patternChars.match(/[0-9]/g) || []).length;
+  if (patternChars.includes('?') && knownDigits >= 2 && patternChars.length >= 2) {
+    const regexStr =
+      '^' +
+      patternChars
+        .split('')
+        .map((ch) => (ch === '?' ? '[0-9]' : ch))
+        .join('') +
+      '$';
+    const regex = new RegExp(regexStr);
+    const wildMatches = candidates.filter((s) => {
+      const sDigits = String(s.student_no || '')
+        .trim()
+        .replace(/\D/g, '');
+      if (!sDigits) return false;
+      if (regex.test(sDigits)) return true;
+      if (sDigits.length < patternChars.length) {
+        return regex.test(sDigits.padStart(patternChars.length, '0'));
+      }
+      return false;
+    });
+    if (wildMatches.length === 1) return wildMatches[0];
+  }
+
+  return null;
+}
+
+function findMatchingStudent(studentsList, rawNo, schoolId = null) {
+  const cleaned = stripStudentNoNoise(rawNo);
+  if (!cleaned || !Array.isArray(studentsList) || studentsList.length === 0) return null;
+  if (schoolId !== null && schoolId !== undefined) {
+    const schoolBucket = studentsList.filter((s) => Number(s.school_id) === Number(schoolId));
+    const hit = matchStudentBucketClient(schoolBucket, cleaned);
+    if (hit) return hit;
+  }
+  return matchStudentBucketClient(studentsList, cleaned);
+}
 
 function detectScannerSessionRole(ex) {
   const st = String(ex?.session_type || '').toLowerCase();
@@ -57,6 +125,9 @@ export async function renderScanner(container) {
   let selectedBooklet = 'A';
   let showAllAnswers = false;
   let committedResult = null;
+  let autoMatchedByNo = false;
+  const scannedStudentIds = new Set();
+  let scannedTotalCount = 0;
 
   function stopCamera() {
     if (camState.intervalId) {
@@ -107,6 +178,7 @@ export async function renderScanner(container) {
         </div>
 
         <div id="sc-session-toggle-wrap"></div>
+        <div id="sc-scanned-progress" style="margin-top:8px;"></div>
       </section>
 
       <!-- Kamera & Dosya Okuma Alanı -->
@@ -313,6 +385,94 @@ export async function renderScanner(container) {
     }
   }
 
+  function renderScannedProgressBar() {
+    const progEl = document.getElementById('sc-scanned-progress');
+    if (!progEl) return;
+    progEl.innerHTML = `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:6px 10px; border-radius:10px; background:var(--surface-soft, rgba(148,163,184,0.12)); font-size:0.8rem;">
+        <span>📋 <strong>Bu Sınavda Okunan:</strong> ${scannedTotalCount} Kağıt • <strong>${scannedStudentIds.size}</strong> / ${students.length} Öğrenci Okundu</span>
+        ${
+          scannedStudentIds.size > 0
+            ? `<span class="badge badge-success">✅ ${scannedStudentIds.size} Okundu</span>`
+            : `<span class="badge badge-secondary">Henüz okuma yok</span>`
+        }
+      </div>
+    `;
+  }
+
+  function buildStudentSelectOptionsHtml() {
+    const formatOpt = (st, isDone) => {
+      const prefix = isDone ? '✅ ' : '';
+      const suffix = isDone ? ' — Okundu' : '';
+      return `<option value="${st.id}" ${String(st.id) === String(selectedStudentId) ? 'selected' : ''}>${prefix}#${escapeHtml(st.student_no)} - ${escapeHtml(st.first_name)} ${escapeHtml(st.last_name)} (${escapeHtml(st.class_name || '')})${suffix}</option>`;
+    };
+
+    const baseOpt = `<option value="" ${!selectedStudentId ? 'selected' : ''}>-- Misafir / Eşleşmedi --</option>`;
+    if (scannedStudentIds.size === 0) {
+      return `${baseOpt}${students.map((st) => formatOpt(st, false)).join('')}`;
+    }
+
+    const unscanned = students.filter((st) => !scannedStudentIds.has(Number(st.id)));
+    const scanned = students.filter((st) => scannedStudentIds.has(Number(st.id)));
+    return `
+      ${baseOpt}
+      ${
+        unscanned.length
+          ? `<optgroup label="Okunmamış Öğrenciler (${unscanned.length})">${unscanned.map((st) => formatOpt(st, false)).join('')}</optgroup>`
+          : ''
+      }
+      ${
+        scanned.length
+          ? `<optgroup label="✅ Okundu (${scanned.length})">${scanned.map((st) => formatOpt(st, true)).join('')}</optgroup>`
+          : ''
+      }
+    `;
+  }
+
+  function updateStudentStatusNotice() {
+    const statusEl = resultPanel.querySelector('#res-student-status');
+    if (!statusEl) return;
+    if (!selectedStudentId) {
+      statusEl.innerHTML = `<span style="color:var(--text-muted);">ℹ️ Öğrenci seçilmedi — listeden seçebilir veya daha sonra Raporlar'dan atayabilirsiniz.</span>`;
+      return;
+    }
+    if (scannedStudentIds.has(Number(selectedStudentId))) {
+      statusEl.innerHTML = `<span style="color:var(--warning); font-weight:600;">⚠️ Bu öğrencinin kağıdı bu sınavda daha önce okutuldu (kaydederseniz önceki okuma güncellenir).</span>`;
+      return;
+    }
+    if (autoMatchedByNo) {
+      statusEl.innerHTML = `<span style="color:var(--success); font-weight:600;">✓ Öğrenci numarasından otomatik eşleştirildi</span>`;
+      return;
+    }
+    statusEl.innerHTML = `<span style="color:var(--success); font-weight:600;">✓ Öğrenci seçili</span>`;
+  }
+
+  async function refreshScannedStatus(examId) {
+    try {
+      const report = await api.getExamReport(examId);
+      if (Number(examId) !== Number(selectedExamId)) return;
+      scannedStudentIds.clear();
+      const rankings = Array.isArray(report?.rankings) ? report.rankings : [];
+      scannedTotalCount = rankings.length;
+      rankings.forEach((r) => {
+        if (r.student_id !== null && r.student_id !== undefined) {
+          scannedStudentIds.add(Number(r.student_id));
+        }
+      });
+    } catch (_) {
+      if (Number(examId) !== Number(selectedExamId)) return;
+      scannedStudentIds.clear();
+      scannedTotalCount = 0;
+    }
+    renderScannedProgressBar();
+    const selEl = resultPanel.querySelector('#res-student-select');
+    if (selEl && !resultPanel.classList.contains('hidden')) {
+      selEl.innerHTML = buildStudentSelectOptionsHtml();
+      selEl.value = selectedStudentId;
+      updateStudentStatusNotice();
+    }
+  }
+
   function applyScanResponse(res) {
     lastScanResult = res;
     committedResult = null;
@@ -320,12 +480,15 @@ export async function renderScanner(container) {
     editableAnswers = JSON.parse(JSON.stringify(res.answers || {}));
     detectedStudentNo = res.detected_student_no || '';
     selectedBooklet = (res.booklet || 'A').toUpperCase();
+    autoMatchedByNo = false;
 
     if (res.matched_student?.id) {
       selectedStudentId = String(res.matched_student.id);
+      autoMatchedByNo = true;
     } else if (detectedStudentNo) {
-      const found = students.find((s) => String(s.student_no).trim() === String(detectedStudentNo).trim());
+      const found = findMatchingStudent(students, detectedStudentNo, currentExam?.school_id);
       selectedStudentId = found ? String(found.id) : '';
+      autoMatchedByNo = Boolean(found);
     } else {
       selectedStudentId = '';
     }
@@ -419,14 +582,9 @@ export async function renderScanner(container) {
           <div class="field">
             <label for="res-student-select">Eşleşen Öğrenci (Düzenlenebilir)</label>
             <select id="res-student-select" class="select">
-              <option value="">-- Misafir / Eşleşmedi --</option>
-              ${students
-                .map(
-                  (st) =>
-                    `<option value="${st.id}" ${String(st.id) === String(selectedStudentId) ? 'selected' : ''}>#${escapeHtml(st.student_no)} - ${escapeHtml(st.first_name)} ${escapeHtml(st.last_name)} (${escapeHtml(st.class_name || '')})</option>`
-                )
-                .join('')}
+              ${buildStudentSelectOptionsHtml()}
             </select>
+            <div id="res-student-status" style="margin-top:5px; font-size:0.78rem;"></div>
           </div>
         </div>
 
@@ -557,18 +715,24 @@ export async function renderScanner(container) {
       resultPanel.querySelector('#sc-preview-img')?.addEventListener('click', openZoom);
     }
 
+    updateStudentStatusNotice();
+
     resultPanel.querySelector('#res-student-no')?.addEventListener('input', (e) => {
       detectedStudentNo = e.target.value.trim();
-      const found = students.find((s) => String(s.student_no).trim() === detectedStudentNo);
+      const found = findMatchingStudent(students, detectedStudentNo, currentExam?.school_id);
       if (found) {
         selectedStudentId = String(found.id);
+        autoMatchedByNo = true;
         const sel = resultPanel.querySelector('#res-student-select');
         if (sel) sel.value = selectedStudentId;
       }
+      updateStudentStatusNotice();
     });
 
     resultPanel.querySelector('#res-student-select')?.addEventListener('change', (e) => {
       selectedStudentId = e.target.value;
+      autoMatchedByNo = false;
+      updateStudentStatusNotice();
     });
 
     resultPanel.querySelectorAll('[data-res-bk]').forEach((btn) => {
@@ -595,6 +759,15 @@ export async function renderScanner(container) {
     });
 
     resultPanel.querySelector('#sc-commit-btn')?.addEventListener('click', async () => {
+      if (!selectedStudentId) {
+        const proceedGuest = window.confirm(
+          "Öğrenci seçmediniz! Yine de 'Misafir' olarak kaydetmek istiyor musunuz?\n(İptal derseniz listeden öğrenci seçebilirsiniz; Tamam derseniz daha sonra Raporlar'dan da atayabilirsiniz.)"
+        );
+        if (!proceedGuest) {
+          resultPanel.querySelector('#res-student-select')?.focus();
+          return;
+        }
+      }
       const btn = resultPanel.querySelector('#sc-commit-btn');
       btn.disabled = true;
       try {
@@ -608,6 +781,10 @@ export async function renderScanner(container) {
           confidence_score: Number(lastScanResult.confidence_score ?? 1.0),
         };
         committedResult = await api.commitScan(payload);
+        if (committedResult?.student_id !== null && committedResult?.student_id !== undefined) {
+          scannedStudentIds.add(Number(committedResult.student_id));
+        }
+        refreshScannedStatus(selectedExamId);
         showToast('Sonuç hesaplandı ve kaydedildi!', 'success');
         renderCommittedResult();
       } catch (err) {
@@ -680,12 +857,94 @@ export async function renderScanner(container) {
       <div class="btn-row">
         <button type="button" id="sc-next-sheet" class="btn btn-primary btn-block">📷 Sonraki Kağıda Geç</button>
         ${
+          (committedResult.student_id === null || committedResult.student_id === undefined) && committedResult.id
+            ? `<button type="button" id="sc-quick-assign-btn" class="btn btn-soft btn-block">👤 Şimdi Öğrenci Ata</button>`
+            : ''
+        }
+        ${
           committedResult.id
             ? `<button type="button" id="sc-download-karne-pdf" class="btn btn-outline btn-block">📄 Öğrenci Karne PDF İndir</button>`
             : ''
         }
       </div>
     `;
+
+    commitPanel.querySelector('#sc-quick-assign-btn')?.addEventListener('click', () => {
+      const modalHtml = `
+        <div class="view-stack">
+          <div class="field">
+            <label for="qa-stu-search">Öğrenci Ara</label>
+            <input id="qa-stu-search" class="input" type="text" placeholder="İsim veya öğrenci no ara..." />
+          </div>
+          <div class="field">
+            <label for="qa-stu-select">Öğrenci Seç</label>
+            <select id="qa-stu-select" class="select">${buildStudentSelectOptionsHtml()}</select>
+          </div>
+          <button type="button" id="qa-save-btn" class="btn btn-primary btn-block">💾 Öğrenciye Ata</button>
+        </div>
+      `;
+      openModal('Okunan Sonuca Öğrenci Ata', modalHtml, (bodyEl) => {
+        const searchEl = bodyEl.querySelector('#qa-stu-search');
+        const selEl = bodyEl.querySelector('#qa-stu-select');
+        const saveBtn = bodyEl.querySelector('#qa-save-btn');
+        searchEl?.addEventListener('input', () => {
+          const q = searchEl.value.trim().toLocaleLowerCase('tr-TR');
+          const curVal = selEl.value;
+          const matched = students.filter((st) => {
+            if (!q) return true;
+            return `${st.student_no || ''} ${st.first_name || ''} ${st.last_name || ''} ${st.class_name || ''}`
+              .toLocaleLowerCase('tr-TR')
+              .includes(q);
+          });
+          selEl.innerHTML = `<option value="">-- Öğrenci Seçin --</option>${matched
+            .map((st) => {
+              const isDone = scannedStudentIds.has(Number(st.id));
+              return `<option value="${st.id}" ${String(st.id) === String(curVal) ? 'selected' : ''}>${isDone ? '✅ ' : ''}#${escapeHtml(st.student_no)} - ${escapeHtml(st.first_name)} ${escapeHtml(st.last_name)}${isDone ? ' — Okundu' : ''}</option>`;
+            })
+            .join('')}`;
+        });
+
+        saveBtn?.addEventListener('click', async () => {
+          if (!selEl.value) {
+            showToast('Lütfen bir öğrenci seçin', 'warning');
+            return;
+          }
+          const targetSid = Number(selEl.value);
+          saveBtn.disabled = true;
+          try {
+            let updated;
+            try {
+              updated = await api.updateExamResult(committedResult.id, { student_id: targetSid });
+            } catch (err) {
+              if (String(err?.message || '').toLowerCase().includes('zaten kayıtlı')) {
+                const okReplace = window.confirm(
+                  'Bu öğrencinin bu sınavda zaten kayıtlı bir sonucu var. Eski sonucun üzerine yazılsın mı?'
+                );
+                if (!okReplace) throw err;
+                updated = await api.updateExamResult(committedResult.id, {
+                  student_id: targetSid,
+                  replace_existing: true,
+                });
+              } else {
+                throw err;
+              }
+            }
+            committedResult = updated;
+            if (updated?.student_id != null) {
+              scannedStudentIds.add(Number(updated.student_id));
+            }
+            refreshScannedStatus(selectedExamId);
+            closeModal();
+            showToast('Öğrenci başarıyla atandı!', 'success');
+            renderCommittedResult();
+          } catch (err) {
+            showToast(err.message || 'Öğrenci atanamadı', 'error');
+          } finally {
+            saveBtn.disabled = false;
+          }
+        });
+      });
+    });
 
     commitPanel.querySelector('#sc-download-karne-pdf')?.addEventListener('click', async (ev) => {
       const btn = ev.currentTarget;
@@ -740,6 +999,7 @@ export async function renderScanner(container) {
     const autoMode = currentExam.template_mode === 'generic_calibrated' ? 'generic_calibrated' : 'live_template';
     setScanMode(autoMode);
     renderSessionToggleBar();
+    refreshScannedStatus(selectedExamId);
     if (resetResults) {
       lastScanResult = null;
       committedResult = null;
@@ -844,6 +1104,7 @@ export async function renderScanner(container) {
   }
 
   renderSessionToggleBar();
+  refreshScannedStatus(selectedExamId);
 
   // Olay dinleyicileri
   document.getElementById('sc-exam-select')?.addEventListener('change', (e) => {

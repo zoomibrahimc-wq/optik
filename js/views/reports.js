@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { escapeHtml, formatDate, navigateTo, openModal, showToast, state } from '../app.js';
+import { closeModal, escapeHtml, formatDate, navigateTo, openModal, showToast, state } from '../app.js';
 
 export async function renderReports(container) {
   let exams = [];
@@ -224,7 +224,7 @@ async function renderSingleReportTab(container, exams) {
     try {
       const report = await api.getExamReport(examId);
       const fallbackExam = exams.find((e) => Number(e.id) === Number(examId));
-      renderSingleReportContent(bodyEl, report, examId, fallbackExam);
+      renderSingleReportContent(bodyEl, report, examId, fallbackExam, () => loadExamReport(examId));
     } catch (err) {
       bodyEl.innerHTML = `
         <section class="card">
@@ -242,7 +242,7 @@ async function renderSingleReportTab(container, exams) {
   await loadExamReport(selectedExamId);
 }
 
-function renderSingleReportContent(container, report, examId, fallbackExam = null) {
+function renderSingleReportContent(container, report, examId, fallbackExam = null, onReload = null) {
   const sortedResults = sortRankings(extractRankings(report));
   if (sortedResults.length === 0) {
     container.innerHTML = `
@@ -366,7 +366,14 @@ function renderSingleReportContent(container, report, examId, fallbackExam = nul
                   return `
                     <tr>
                       <td><strong>${r.rank ?? idx + 1}</strong></td>
-                      <td><strong>${escapeHtml(studentName)}</strong></td>
+                      <td>
+                        <strong>${escapeHtml(studentName)}</strong>
+                        ${
+                          r.student_id === null || r.student_id === undefined
+                            ? `<div class="table-subtext" style="color:var(--warning); font-weight:600;">⚠️ Öğrenci Atanmamış</div>`
+                            : ''
+                        }
+                      </td>
                       <td>${escapeHtml(stNo)}</td>
                       <td>${escapeHtml(r.class_name || '—')}</td>
                       <td><span class="badge">${escapeHtml(r.booklet || 'A')}</span></td>
@@ -381,7 +388,8 @@ function renderSingleReportContent(container, report, examId, fallbackExam = nul
                           <button type="button" class="btn btn-outline btn-sm" data-single-detail="${idx}">Detay</button>
                           ${
                             resId
-                              ? `<button type="button" class="btn btn-soft btn-sm" data-single-pdf="${resId}">PDF</button>`
+                              ? `<button type="button" class="btn btn-outline btn-sm" data-single-edit="${idx}" title="Öğrenci Ata / Kitapçık Düzenle">✏️ Düzenle</button>
+                                 <button type="button" class="btn btn-soft btn-sm" data-single-pdf="${resId}">PDF</button>`
                               : ''
                           }
                         </div>
@@ -413,6 +421,27 @@ function renderSingleReportContent(container, report, examId, fallbackExam = nul
         scoringMode,
         isCombined: false,
         onDownloadPdf: resId ? () => triggerSingleResultPdf(resId) : null,
+      });
+    });
+  });
+
+  const existingStudentIds = new Set(
+    sortedResults
+      .map((row) => row.student_id)
+      .filter((sid) => sid !== null && sid !== undefined)
+      .map((sid) => Number(sid))
+  );
+
+  container.querySelectorAll('[data-single-edit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.singleEdit);
+      const r = sortedResults[idx];
+      if (!r) return;
+      openEditResultModal({
+        mode: 'single',
+        row: r,
+        existingStudentIds,
+        onSaved: onReload,
       });
     });
   });
@@ -600,7 +629,7 @@ async function renderCombinedReportTab(container, exams) {
       const report = await api.getCombinedExamReport(sozelId, sayisalId);
       const sozObj = exams.find((e) => Number(e.id) === sozelId);
       const sayObj = exams.find((e) => Number(e.id) === sayisalId);
-      renderCombinedReportContent(bodyEl, report, sozelId, sayisalId, sozObj, sayObj);
+      renderCombinedReportContent(bodyEl, report, sozelId, sayisalId, sozObj, sayObj, () => calculateCombined());
     } catch (err) {
       bodyEl.innerHTML = `
         <section class="card">
@@ -639,7 +668,7 @@ async function renderCombinedReportTab(container, exams) {
   }
 }
 
-function renderCombinedReportContent(container, report, sozelId, sayisalId, sozelExamObj = null, sayisalExamObj = null) {
+function renderCombinedReportContent(container, report, sozelId, sayisalId, sozelExamObj = null, sayisalExamObj = null, onReload = null) {
   const sortedResults = sortRankings(extractRankings(report));
   if (sortedResults.length === 0) {
     container.innerHTML = `
@@ -797,6 +826,11 @@ function renderCombinedReportContent(container, report, sozelId, sayisalId, soze
                       <td><strong>${r.rank ?? idx + 1}</strong></td>
                       <td>
                         <strong>${escapeHtml(studentName)}</strong>
+                        ${
+                          r.student_id === null || r.student_id === undefined
+                            ? `<div class="table-subtext" style="color:var(--warning); font-weight:600;">⚠️ Öğrenci Atanmamış</div>`
+                            : ''
+                        }
                         ${subMeta ? `<div class="table-subtext">${escapeHtml(subMeta)}</div>` : ''}
                       </td>
                       <td>
@@ -813,6 +847,11 @@ function renderCombinedReportContent(container, report, sozelId, sayisalId, soze
                       <td>
                         <div class="table-action-row">
                           <button type="button" class="btn btn-outline btn-sm" data-comb-detail="${idx}">Detay</button>
+                          ${
+                            r.sozel_result_id || r.sayisal_result_id || r.result_id
+                              ? `<button type="button" class="btn btn-outline btn-sm" data-comb-edit="${idx}" title="Öğrenci Ata / Düzenle">✏️ Düzenle</button>`
+                              : ''
+                          }
                           <button type="button" class="btn btn-soft btn-sm" data-comb-pdf="${escapeHtml(studentKey)}">Karne PDF</button>
                         </div>
                       </td>
@@ -851,6 +890,27 @@ function renderCombinedReportContent(container, report, sozelId, sayisalId, soze
         scoringMode,
         isCombined: true,
         onDownloadPdf: () => triggerCombinedStudentPdf(sozelId, sayisalId, studentKey),
+      });
+    });
+  });
+
+  const combExistingStudentIds = new Set(
+    sortedResults
+      .map((row) => row.student_id)
+      .filter((sid) => sid !== null && sid !== undefined)
+      .map((sid) => Number(sid))
+  );
+
+  container.querySelectorAll('[data-comb-edit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.combEdit);
+      const r = sortedResults[idx];
+      if (!r) return;
+      openEditResultModal({
+        mode: 'combined',
+        row: r,
+        existingStudentIds: combExistingStudentIds,
+        onSaved: onReload,
       });
     });
   });
@@ -1223,6 +1283,249 @@ function openStudentDetailModal({ studentRow, rankIndex, sectionAverages, scorin
         runWithButtonBusy(pdfBtn, 'PDF Hazırlanıyor...', onDownloadPdf)
       );
     }
+  });
+}
+
+async function openEditResultModal({ mode = 'single', row, existingStudentIds = new Set(), onSaved = null }) {
+  let students = [];
+  try {
+    students = await api.getStudents();
+  } catch (err) {
+    showToast(err.message || 'Öğrenci listesi alınamadı', 'error');
+  }
+
+  const isCombined = mode === 'combined';
+  const currentSid =
+    row.student_id !== null && row.student_id !== undefined ? String(row.student_id) : '';
+  const initialDetNo = String(row.detected_student_no || row.student_no || '').trim();
+  const singleResId = row.result_id || row.id;
+  const sozelResId = row.sozel_result_id || null;
+  const sayisalResId = row.sayisal_result_id || null;
+  const curSingleBk = String(row.booklet || 'A').trim().toUpperCase() || 'A';
+  const curSozelBk = String(row.sozel_booklet || 'A').trim().toUpperCase() || 'A';
+  const curSayisalBk = String(row.sayisal_booklet || 'A').trim().toUpperCase() || 'A';
+
+  const bkOptions = (cur) => {
+    const opts = ['A', 'B', 'C', 'D'];
+    if (!opts.includes(cur)) opts.unshift(cur);
+    return opts
+      .map((b) => `<option value="${b}" ${b === cur ? 'selected' : ''}>${b} Kitapçığı</option>`)
+      .join('');
+  };
+
+  const buildStudentOptionsHtml = (query, selectedVal) => {
+    const q = String(query || '').trim().toLocaleLowerCase('tr-TR');
+    const filtered = (Array.isArray(students) ? students : []).filter((st) => {
+      if (!q) return true;
+      const hay = `${st.student_no || ''} ${st.first_name || ''} ${st.last_name || ''} ${st.class_name || ''}`.toLocaleLowerCase('tr-TR');
+      return hay.includes(q);
+    });
+    const guestSelected = selectedVal === '' ? 'selected' : '';
+    const optsHtml = filtered
+      .map((st) => {
+        const sidStr = String(st.id);
+        const already =
+          existingStudentIds.has(Number(st.id)) && String(st.id) !== String(currentSid);
+        const label = `${already ? '✅ ' : ''}#${st.student_no} - ${st.first_name} ${st.last_name}${
+          st.class_name ? ` (${st.class_name})` : ''
+        }${already ? ' [Bu sınavda kaydı var]' : ''}`;
+        return `<option value="${sidStr}" ${sidStr === String(selectedVal) ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+      })
+      .join('');
+    return `<option value="" ${guestSelected}>-- Misafir / Öğrenci Atanmamış --</option>${optsHtml}`;
+  };
+
+  const html = `
+    <div class="view-stack">
+      <div class="badge-row">
+        <span class="badge badge-secondary">${isCombined ? 'Birleşik Sözel + Sayısal Kaydı' : 'Tek Sınav Okuma Kaydı'}</span>
+        <span class="badge badge-primary">Net: ${Number(row.total_net || 0).toFixed(2)} • LGS: ${Number(row.lgs_score || 0).toFixed(2)}</span>
+      </div>
+
+      <div class="field">
+        <label for="edit-res-stu-search">Öğrenci Ara</label>
+        <input id="edit-res-stu-search" class="input" type="text" placeholder="İsim, öğrenci no veya sınıf ara..." />
+      </div>
+
+      <div class="field">
+        <label for="edit-res-stu-select">Öğrenci Seç / Ata</label>
+        <select id="edit-res-stu-select" class="select">
+          ${buildStudentOptionsHtml('', currentSid)}
+        </select>
+      </div>
+
+      <div class="form-grid form-grid-2">
+        <div class="field">
+          <label for="edit-res-det-no">Okunan Öğrenci No</label>
+          <input id="edit-res-det-no" class="input" type="text" value="${escapeHtml(initialDetNo)}" placeholder="Örn: 105" />
+        </div>
+        ${
+          !isCombined
+            ? `<div class="field">
+                <label for="edit-res-bk">Kitapçık Türü</label>
+                <select id="edit-res-bk" class="select">${bkOptions(curSingleBk)}</select>
+              </div>`
+            : `<div class="field" style="justify-content:flex-end;">
+                <span style="font-size:0.78rem; color:var(--text-muted);">
+                  ${
+                    sozelResId && sayisalResId
+                      ? 'Seçilen öğrenci hem Sözel hem Sayısal oturumuna atanır.'
+                      : 'Mevcut oturum kaydı güncellenir.'
+                  }
+                </span>
+              </div>`
+        }
+      </div>
+
+      ${
+        isCombined
+          ? `<div class="form-grid form-grid-2">
+              ${
+                sozelResId
+                  ? `<div class="field">
+                      <label for="edit-res-soz-bk">📘 Sözel Kitapçık</label>
+                      <select id="edit-res-soz-bk" class="select">${bkOptions(curSozelBk)}</select>
+                    </div>`
+                  : ''
+              }
+              ${
+                sayisalResId
+                  ? `<div class="field">
+                      <label for="edit-res-say-bk">📐 Sayısal Kitapçık</label>
+                      <select id="edit-res-say-bk" class="select">${bkOptions(curSayisalBk)}</select>
+                    </div>`
+                  : ''
+              }
+            </div>`
+          : ''
+      }
+
+      <div class="btn-row" style="justify-content:space-between; flex-wrap:wrap; margin-top:6px;">
+        <button type="button" id="edit-res-del-btn" class="btn btn-danger-soft btn-sm">🗑️ Bu Okumayı Sil</button>
+        <div class="btn-row">
+          <button type="button" id="edit-res-save-btn" class="btn btn-primary">💾 Kaydet &amp; Raporu Güncelle</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  openModal('Okuma Kaydını Düzenle / Öğrenci Ata', html, (bodyEl) => {
+    const searchEl = bodyEl.querySelector('#edit-res-stu-search');
+    const selectEl = bodyEl.querySelector('#edit-res-stu-select');
+    const detNoEl = bodyEl.querySelector('#edit-res-det-no');
+    const saveBtn = bodyEl.querySelector('#edit-res-save-btn');
+    const delBtn = bodyEl.querySelector('#edit-res-del-btn');
+
+    searchEl?.addEventListener('input', () => {
+      const curSelected = selectEl.value;
+      selectEl.innerHTML = buildStudentOptionsHtml(searchEl.value, curSelected);
+    });
+
+    selectEl?.addEventListener('change', () => {
+      const sid = selectEl.value;
+      if (!sid) return;
+      const stu = students.find((s) => String(s.id) === String(sid));
+      const curDet = String(detNoEl.value || '').trim();
+      if (stu && (!curDet || curDet.includes('?'))) {
+        detNoEl.value = String(stu.student_no || '');
+      }
+    });
+
+    const saveOne = async (targetResId, payload, replaceConfirmed) => {
+      try {
+        await api.updateExamResult(targetResId, {
+          ...payload,
+          replace_existing: replaceConfirmed,
+        });
+        return replaceConfirmed;
+      } catch (err) {
+        if (!replaceConfirmed && String(err?.message || '').toLowerCase().includes('zaten kayıtlı')) {
+          const okReplace = window.confirm(
+            'Bu öğrencinin bu sınavda zaten kayıtlı bir sonucu var. Eski sonucun üzerine yazılsın mı?'
+          );
+          if (!okReplace) throw err;
+          await api.updateExamResult(targetResId, {
+            ...payload,
+            replace_existing: true,
+          });
+          return true;
+        }
+        throw err;
+      }
+    };
+
+    saveBtn?.addEventListener('click', async () => {
+      const targetSid = selectEl.value ? Number(selectEl.value) : null;
+      const targetDetNo = String(detNoEl.value || '').trim();
+      await runWithButtonBusy(saveBtn, 'Kaydediliyor...', async () => {
+        if (!isCombined) {
+          const bkEl = bodyEl.querySelector('#edit-res-bk');
+          await saveOne(
+            singleResId,
+            {
+              student_id: targetSid,
+              detected_student_no: targetDetNo,
+              booklet: bkEl ? bkEl.value : curSingleBk,
+            },
+            false
+          );
+        } else {
+          let confirmedReplace = false;
+          if (sozelResId) {
+            const sozBkEl = bodyEl.querySelector('#edit-res-soz-bk');
+            confirmedReplace = await saveOne(
+              sozelResId,
+              {
+                student_id: targetSid,
+                detected_student_no: targetDetNo,
+                booklet: sozBkEl ? sozBkEl.value : curSozelBk,
+              },
+              confirmedReplace
+            );
+          }
+          if (sayisalResId) {
+            const sayBkEl = bodyEl.querySelector('#edit-res-say-bk');
+            await saveOne(
+              sayisalResId,
+              {
+                student_id: targetSid,
+                detected_student_no: targetDetNo,
+                booklet: sayBkEl ? sayBkEl.value : curSayisalBk,
+              },
+              confirmedReplace
+            );
+          }
+        }
+        closeModal();
+        showToast('Sonuç güncellendi ve rapor yeniden hesaplandı', 'success');
+        if (typeof onSaved === 'function') {
+          await onSaved();
+        }
+      });
+    });
+
+    delBtn?.addEventListener('click', async () => {
+      const okDel = window.confirm(
+        isCombined && sozelResId && sayisalResId
+          ? 'Bu öğrencinin Sözel ve Sayısal okuma kayıtlarının ikisini de silmek istediğinize emin misiniz?'
+          : 'Bu okuma sonucunu kalıcı olarak silmek istediğinize emin misiniz?'
+      );
+      if (!okDel) return;
+
+      await runWithButtonBusy(delBtn, 'Siliniyor...', async () => {
+        if (!isCombined) {
+          await api.deleteExamResult(singleResId);
+        } else {
+          if (sozelResId) await api.deleteExamResult(sozelResId);
+          if (sayisalResId) await api.deleteExamResult(sayisalResId);
+        }
+        closeModal();
+        showToast('Okuma sonucu silindi', 'info');
+        if (typeof onSaved === 'function') {
+          await onSaved();
+        }
+      });
+    });
   });
 }
 
