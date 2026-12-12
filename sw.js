@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lgs-optik-offline-v4';
+const CACHE_NAME = 'lgs-optik-offline-v5';
 
 const SHELL_ASSETS = [
   './',

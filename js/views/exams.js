@@ -1,6 +1,15 @@
 import { api } from '../api.js';
 import { escapeHtml, formatDate, navigateTo, openModal, showToast, state } from '../app.js';
 
+function getTplFormsPerPage(t) {
+  return Number(t?.layout_json?.forms_per_page || t?.forms_per_page || 1);
+}
+
+function formatTplLabel(t) {
+  if (t?.mode === 'generic_calibrated') return `${t.name} (Hazır Kalibre)`;
+  return `${t.name} (A4 ${getTplFormsPerPage(t)}'li)`;
+}
+
 function stripSessionSuffix(name) {
   return String(name || '')
     .replace(/\s*\((Sözel|Sayısal|Sozel|Sayisal)\)\s*$/i, '')
@@ -76,8 +85,15 @@ export async function renderExams(container) {
   const createMode = state.examCreateMode === 'single' ? 'single' : 'pair';
   state.examCreateMode = createMode;
 
-  const defaultSozelTpl = templates.find((t) => t.template_type === 'lgs_sozel');
-  const defaultSayisalTpl = templates.find((t) => t.template_type === 'lgs_sayisal');
+  const pairFpp = [1, 2, 4, 6].includes(Number(state.pairFormsPerPage)) ? Number(state.pairFormsPerPage) : 1;
+  state.pairFormsPerPage = pairFpp;
+
+  const defaultSozelTpl = templates.find(
+    (t) => t.template_type === 'lgs_sozel' && t.mode !== 'generic_calibrated' && getTplFormsPerPage(t) === pairFpp
+  );
+  const defaultSayisalTpl = templates.find(
+    (t) => t.template_type === 'lgs_sayisal' && t.mode !== 'generic_calibrated' && getTplFormsPerPage(t) === pairFpp
+  );
   const groupedEntries = groupExamsForList(exams);
 
   container.innerHTML = `
@@ -131,37 +147,43 @@ export async function renderExams(container) {
 
                 <div class="form-grid form-grid-2">
                   <div class="field">
-                    <label for="ex-sozel-tpl">📘 Sözel Şablonu</label>
-                    <select id="ex-sozel-tpl" class="select">
-                      <option value="">✨ Otomatik Standart LGS Sözel (50 Soru)</option>
-                      ${templates
-                        .map(
-                          (t) =>
-                            `<option value="${t.id}" ${defaultSozelTpl && Number(defaultSozelTpl.id) === Number(t.id) ? 'selected' : ''}>${escapeHtml(t.name)} (${
-                              t.mode === 'generic_calibrated' ? 'Hazır Kalibre' : 'Üretilen PDF'
-                            })</option>`
-                        )
-                        .join('')}
+                    <label for="ex-pair-fpp">📄 A4 Form Yerleşimi (Sayfa Başına Form)</label>
+                    <select id="ex-pair-fpp" class="select">
+                      <option value="1" ${pairFpp === 1 ? 'selected' : ''}>1'li (A4 Tam Sayfa — 1 Form)</option>
+                      <option value="2" ${pairFpp === 2 ? 'selected' : ''}>2'li (A4 Sayfada 2 Form)</option>
+                      <option value="4" ${pairFpp === 4 ? 'selected' : ''}>4'lü (A4 Sayfada 4 Form)</option>
+                      <option value="6" ${pairFpp === 6 ? 'selected' : ''}>6'lı (A4 Sayfada 6 Form)</option>
                     </select>
                   </div>
                   <div class="field">
-                    <label for="ex-sayisal-tpl">📐 Sayısal Şablonu</label>
-                    <select id="ex-sayisal-tpl" class="select">
-                      <option value="">✨ Otomatik Standart LGS Sayısal (40 Soru)</option>
+                    <label for="ex-sozel-tpl">📘 Sözel Şablonu</label>
+                    <select id="ex-sozel-tpl" class="select">
+                      <option value="" id="ex-sozel-auto-opt">✨ Otomatik LGS Sözel (A4 ${pairFpp}'li)</option>
                       ${templates
                         .map(
                           (t) =>
-                            `<option value="${t.id}" ${defaultSayisalTpl && Number(defaultSayisalTpl.id) === Number(t.id) ? 'selected' : ''}>${escapeHtml(t.name)} (${
-                              t.mode === 'generic_calibrated' ? 'Hazır Kalibre' : 'Üretilen PDF'
-                            })</option>`
+                            `<option value="${t.id}" ${defaultSozelTpl && Number(defaultSozelTpl.id) === Number(t.id) ? 'selected' : ''}>${escapeHtml(formatTplLabel(t))}</option>`
                         )
                         .join('')}
                     </select>
                   </div>
                 </div>
 
+                <div class="field">
+                  <label for="ex-sayisal-tpl">📐 Sayısal Şablonu</label>
+                  <select id="ex-sayisal-tpl" class="select">
+                    <option value="" id="ex-sayisal-auto-opt">✨ Otomatik LGS Sayısal (A4 ${pairFpp}'li)</option>
+                    ${templates
+                      .map(
+                        (t) =>
+                          `<option value="${t.id}" ${defaultSayisalTpl && Number(defaultSayisalTpl.id) === Number(t.id) ? 'selected' : ''}>${escapeHtml(formatTplLabel(t))}</option>`
+                      )
+                      .join('')}
+                  </select>
+                </div>
+
                 <div class="badge badge-primary" style="white-space:normal; padding:8px 12px; border-radius:10px;">
-                  Sözel (50 soru) + Sayısal (40 soru) tek deneme altında açılır; hemen ardından tek PDF/görselle 90 sorunun cevap anahtarını yükleyebilirsiniz.
+                  Seçilen A4 formatı (1'li / 2'li / 4'lü / 6'lı) Sözel ve Sayısal oturumlarına uygulanır; okuma sırasında da formatı değiştirebilirsiniz.
                 </div>
 
                 <button type="submit" id="ex-pair-submit" class="btn btn-primary btn-block">
@@ -234,6 +256,9 @@ export async function renderExams(container) {
                       const sayHasKey = say ? hasAnyAnswerKey(say.answer_key_json) : false;
                       const sozCnt = Number(soz?.result_count ?? soz?.scan_count ?? 0);
                       const sayCnt = Number(say?.result_count ?? say?.scan_count ?? 0);
+                      const sozFpp = Number(soz?.template_forms_per_page || 1);
+                      const sayFpp = Number(say?.template_forms_per_page || 1);
+                      const fppLabel = sozFpp === sayFpp ? `A4 ${sozFpp}'li` : `A4 Söz:${sozFpp}'li / Say:${sayFpp}'li`;
                       return `
                         <div class="exam-group-card is-paired">
                           <div class="exam-group-head">
@@ -242,6 +267,7 @@ export async function renderExams(container) {
                                 <span>${escapeHtml(entry.title)}</span>
                                 <span class="exam-date-pill">📅 ${escapeHtml(formatDate(entry.examDate))}</span>
                                 <span class="badge badge-primary">🎯 2 Oturumlu LGS</span>
+                                <span class="badge badge-secondary">${escapeHtml(fppLabel)}</span>
                               </div>
                               <div class="list-item-meta" style="margin-top:5px;">
                                 <span class="badge ${sozHasKey ? 'badge-success' : 'badge-warning'}">Sözel Anahtar ${sozHasKey ? 'Hazır' : 'Boş'}</span>
@@ -256,13 +282,15 @@ export async function renderExams(container) {
                             ${
                               soz
                                 ? `<button type="button" class="btn btn-outline btn-sm" data-ak-exam="${soz.id}">📘 Sözel Anahtar</button>
-                                   <button type="button" class="btn btn-primary btn-sm" data-scan-exam="${soz.id}">📘 Sözel Oku</button>`
+                                   <button type="button" class="btn btn-primary btn-sm" data-scan-exam="${soz.id}">📘 Sözel Oku</button>
+                                   ${soz.template_mode !== 'generic_calibrated' ? `<button type="button" class="btn btn-soft btn-sm" data-dl-tpl="${soz.template_id}">📄 Sözel PDF</button>` : ''}`
                                 : ''
                             }
                             ${
                               say
                                 ? `<button type="button" class="btn btn-outline btn-sm" data-ak-exam="${say.id}">📐 Sayısal Anahtar</button>
-                                   <button type="button" class="btn btn-secondary btn-sm" data-scan-exam="${say.id}">📐 Sayısal Oku</button>`
+                                   <button type="button" class="btn btn-secondary btn-sm" data-scan-exam="${say.id}">📐 Sayısal Oku</button>
+                                   ${say.template_mode !== 'generic_calibrated' ? `<button type="button" class="btn btn-soft btn-sm" data-dl-tpl="${say.template_id}">📄 Sayısal PDF</button>` : ''}`
                                 : ''
                             }
                             ${
@@ -359,11 +387,33 @@ export async function renderExams(container) {
   updateTplPreview();
   tplSelect?.addEventListener('change', updateTplPreview);
 
+  const pairFppSelect = document.getElementById('ex-pair-fpp');
+  pairFppSelect?.addEventListener('change', () => {
+    const fpp = Number(pairFppSelect.value || 1);
+    state.pairFormsPerPage = fpp;
+    const sozAuto = document.getElementById('ex-sozel-auto-opt');
+    const sayAuto = document.getElementById('ex-sayisal-auto-opt');
+    if (sozAuto) sozAuto.textContent = `✨ Otomatik LGS Sözel (A4 ${fpp}'li)`;
+    if (sayAuto) sayAuto.textContent = `✨ Otomatik LGS Sayısal (A4 ${fpp}'li)`;
+
+    const sozSel = document.getElementById('ex-sozel-tpl');
+    const saySel = document.getElementById('ex-sayisal-tpl');
+    const matchSoz = templates.find(
+      (t) => t.template_type === 'lgs_sozel' && t.mode !== 'generic_calibrated' && getTplFormsPerPage(t) === fpp
+    );
+    const matchSay = templates.find(
+      (t) => t.template_type === 'lgs_sayisal' && t.mode !== 'generic_calibrated' && getTplFormsPerPage(t) === fpp
+    );
+    if (sozSel) sozSel.value = matchSoz ? String(matchSoz.id) : '';
+    if (saySel) saySel.value = matchSay ? String(matchSay.id) : '';
+  });
+
   document.getElementById('exam-pair-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = document.getElementById('ex-pair-name').value.trim();
     const exam_date = document.getElementById('ex-pair-date').value || today;
     const schoolVal = document.getElementById('ex-pair-school').value;
+    const forms_per_page = Number(document.getElementById('ex-pair-fpp')?.value || 1);
     const sozelTplVal = document.getElementById('ex-sozel-tpl').value;
     const sayisalTplVal = document.getElementById('ex-sayisal-tpl').value;
     if (!name) return;
@@ -375,6 +425,7 @@ export async function renderExams(container) {
         name,
         exam_date,
         school_id: schoolVal ? Number(schoolVal) : null,
+        forms_per_page,
         sozel_template_id: sozelTplVal ? Number(sozelTplVal) : null,
         sayisal_template_id: sayisalTplVal ? Number(sayisalTplVal) : null,
       });
@@ -463,6 +514,24 @@ export async function renderExams(container) {
         combinedSozelExamId: Number(btn.dataset.combinedSozel),
         combinedSayisalExamId: Number(btn.dataset.combinedSayisal),
       });
+    });
+  });
+
+  container.querySelectorAll('[data-dl-tpl]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const tid = Number(btn.dataset.dlTpl);
+      const prev = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '...';
+      try {
+        await api.downloadTemplatePdf(tid);
+        showToast('Optik form PDF indirildi', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prev;
+      }
     });
   });
 

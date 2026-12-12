@@ -135,6 +135,7 @@ function enrichExam(exam, templatesMap, schoolsMap, resultCountsMap = null) {
     template_name: tpl?.name || '',
     template_type: tpl?.template_type || '',
     template_mode: tpl?.mode || 'generated',
+    template_forms_per_page: Number(tpl?.layout_json?.forms_per_page || tpl?.forms_per_page || 1),
     school_name: school?.name || null,
     answer_key_json: exam.answer_key_json && typeof exam.answer_key_json === 'object' ? exam.answer_key_json : {},
     sections,
@@ -732,6 +733,15 @@ export const api = {
 
     const examDate = String(data?.exam_date || '').trim() || new Date().toISOString().slice(0, 10);
     const allTemplates = (await getAll('templates')).sort((a, b) => Number(b.id) - Number(a.id));
+    const baseFpp = [1, 2, 4, 6].includes(Number(data?.forms_per_page)) ? Number(data.forms_per_page) : 1;
+    const sozelFpp = [1, 2, 4, 6].includes(Number(data?.sozel_forms_per_page))
+      ? Number(data.sozel_forms_per_page)
+      : baseFpp;
+    const sayisalFpp = [1, 2, 4, 6].includes(Number(data?.sayisal_forms_per_page))
+      ? Number(data.sayisal_forms_per_page)
+      : baseFpp;
+
+    const getTplFpp = (t) => Number(t?.layout_json?.forms_per_page || t?.forms_per_page || 1);
 
     let sozelTemplateId = data?.sozel_template_id ? Number(data.sozel_template_id) : null;
     if (sozelTemplateId) {
@@ -739,17 +749,20 @@ export const api = {
       if (!tpl) throw new Error('Seçilen Sözel şablonu bulunamadı.');
     } else {
       const foundSozel = allTemplates.find(
-        (t) => String(t.template_type || '').toLowerCase() === 'lgs_sozel'
+        (t) =>
+          String(t.template_type || '').toLowerCase() === 'lgs_sozel' &&
+          (t.mode || 'generated') === 'generated' &&
+          getTplFpp(t) === sozelFpp
       );
       if (foundSozel) {
         sozelTemplateId = Number(foundSozel.id);
       } else {
         const createdSozelTpl = await api.generateTemplate({
-          name: 'LGS Sözel (Otomatik)',
+          name: `LGS Sözel (A4 ${sozelFpp}'li)`,
           template_type: 'lgs_sozel',
           school_name: schoolName,
           student_no_digits: 5,
-          forms_per_page: 1,
+          forms_per_page: sozelFpp,
         });
         sozelTemplateId = Number(createdSozelTpl.id);
       }
@@ -761,17 +774,20 @@ export const api = {
       if (!tpl) throw new Error('Seçilen Sayısal şablonu bulunamadı.');
     } else {
       const foundSayisal = allTemplates.find(
-        (t) => String(t.template_type || '').toLowerCase() === 'lgs_sayisal'
+        (t) =>
+          String(t.template_type || '').toLowerCase() === 'lgs_sayisal' &&
+          (t.mode || 'generated') === 'generated' &&
+          getTplFpp(t) === sayisalFpp
       );
       if (foundSayisal) {
         sayisalTemplateId = Number(foundSayisal.id);
       } else {
         const createdSayisalTpl = await api.generateTemplate({
-          name: 'LGS Sayısal (Otomatik)',
+          name: `LGS Sayısal (A4 ${sayisalFpp}'li)`,
           template_type: 'lgs_sayisal',
           school_name: schoolName,
           student_no_digits: 5,
-          forms_per_page: 1,
+          forms_per_page: sayisalFpp,
         });
         sayisalTemplateId = Number(createdSayisalTpl.id);
       }
@@ -807,9 +823,59 @@ export const api = {
       group_id: groupId,
       name,
       exam_date: examDate,
+      forms_per_page: baseFpp,
       sozel_exam: sozelExam,
       sayisal_exam: sayisalExam,
     };
+  },
+
+  updateExamFormsPerPage: async (examId, formsPerPage) => {
+    const eid = Number(examId);
+    const fpp = [1, 2, 4, 6].includes(Number(formsPerPage)) ? Number(formsPerPage) : 1;
+    const { exam } = await getEnrichedExamOrThrow(eid);
+    if (exam.template_mode === 'generic_calibrated') {
+      throw new Error('Hazır kalibrasyonlu optik formlar için A4 1/2/4/6 formatı değiştirilemez.');
+    }
+    const tplType = String(exam.template_type || 'custom');
+    const allTemplates = (await getAll('templates')).sort((a, b) => Number(b.id) - Number(a.id));
+    const getTplFpp = (t) => Number(t?.layout_json?.forms_per_page || t?.forms_per_page || 1);
+
+    let targetTpl = null;
+    if (tplType !== 'custom') {
+      targetTpl = allTemplates.find(
+        (t) =>
+          String(t.template_type || '').toLowerCase() === tplType &&
+          (t.mode || 'generated') === 'generated' &&
+          getTplFpp(t) === fpp
+      );
+    }
+
+    if (!targetTpl) {
+      const baseTitle =
+        tplType === 'lgs_sozel'
+          ? 'LGS Sözel'
+          : tplType === 'lgs_sayisal'
+          ? 'LGS Sayısal'
+          : tplType === 'lgs_tam'
+          ? 'LGS Tam'
+          : String(exam.template_name || exam.name || 'Özel Form').split(' (A4 ')[0];
+      targetTpl = await api.generateTemplate({
+        name: `${baseTitle} (A4 ${fpp}'li)`,
+        template_type: tplType,
+        school_name: exam.school_name || 'Genel LGS Sınavı',
+        student_no_digits: 5,
+        forms_per_page: fpp,
+        custom_sections: tplType === 'custom' ? exam.sections : undefined,
+      });
+    }
+
+    const rawExam = await getById('exams', eid);
+    await put('exams', {
+      ...rawExam,
+      template_id: Number(targetTpl.id),
+    });
+    const { exam: updated } = await getEnrichedExamOrThrow(eid);
+    return updated;
   },
 
   deleteExamGroup: async (groupId) => {

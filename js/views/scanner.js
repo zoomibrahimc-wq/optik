@@ -84,7 +84,9 @@ export async function renderScanner(container) {
                 .map(
                   (ex) =>
                     `<option value="${ex.id}" ${Number(ex.id) === selectedExamId ? 'selected' : ''}>${escapeHtml(ex.name)} • ${escapeHtml(formatDate(ex.exam_date))} (${
-                      ex.template_mode === 'generic_calibrated' ? 'Hazır Form' : 'LGS/Özel'
+                      ex.template_mode === 'generic_calibrated'
+                        ? 'Hazır Form'
+                        : `A4 ${Number(ex.template_forms_per_page || 1)}'li`
                     })</option>`
                 )
                 .join('')}
@@ -752,32 +754,52 @@ export async function renderScanner(container) {
     const wrap = document.getElementById('sc-session-toggle-wrap');
     if (!wrap) return;
     const gid = currentExam?.exam_group_id ? String(currentExam.exam_group_id) : '';
-    if (!gid) {
-      wrap.innerHTML = '';
-      return;
-    }
-    const siblings = exams.filter((ex) => String(ex.exam_group_id || '') === gid);
+    const siblings = gid ? exams.filter((ex) => String(ex.exam_group_id || '') === gid) : [];
     const soz = siblings.find((ex) => detectScannerSessionRole(ex) === 'sozel');
     const say = siblings.find((ex) => detectScannerSessionRole(ex) === 'sayisal');
-    if (!soz || !say) {
+    const hasPair = Boolean(gid && soz && say);
+    const isGenerated = currentExam && currentExam.template_mode !== 'generic_calibrated';
+
+    if (!hasPair && !isGenerated) {
       wrap.innerHTML = '';
       return;
     }
-    const isSoz = Number(currentExam.id) === Number(soz.id);
-    const isSay = Number(currentExam.id) === Number(say.id);
+
+    const isSoz = hasPair && Number(currentExam.id) === Number(soz.id);
+    const isSay = hasPair && Number(currentExam.id) === Number(say.id);
+    const curFpp = Number(currentExam?.template_forms_per_page || 1);
 
     wrap.innerHTML = `
-      <div class="session-toggle-bar">
-        <span class="session-toggle-label">2 Oturumlu LGS Oturum Geçişi:</span>
-        <div class="segmented-tabs" style="padding:3px;">
-          <button type="button" class="seg-btn ${isSoz ? 'active' : ''}" data-session-exam="${soz.id}">
-            📘 Sözel Oturumu Oku
-          </button>
-          <button type="button" class="seg-btn ${isSay ? 'active' : ''}" data-session-exam="${say.id}">
-            📐 Sayısal Oturumu Oku
-          </button>
-        </div>
-      </div>
+      ${
+        hasPair
+          ? `<div class="session-toggle-bar">
+              <span class="session-toggle-label">2 Oturumlu LGS Oturum Geçişi:</span>
+              <div class="segmented-tabs" style="padding:3px;">
+                <button type="button" class="seg-btn ${isSoz ? 'active' : ''}" data-session-exam="${soz.id}">
+                  📘 Sözel Oturumu Oku
+                </button>
+                <button type="button" class="seg-btn ${isSay ? 'active' : ''}" data-session-exam="${say.id}">
+                  📐 Sayısal Oturumu Oku
+                </button>
+              </div>
+            </div>`
+          : ''
+      }
+      ${
+        isGenerated
+          ? `<div class="session-toggle-bar" style="${hasPair ? 'margin-top:8px;' : ''}">
+              <span class="session-toggle-label">📄 A4 Form Formatı:</span>
+              <div class="segmented-tabs" style="padding:3px;">
+                ${[1, 2, 4, 6]
+                  .map(
+                    (fpp) =>
+                      `<button type="button" class="seg-btn ${curFpp === fpp ? 'active' : ''}" data-fpp-switch="${fpp}">${fpp}'li</button>`
+                  )
+                  .join('')}
+              </div>
+            </div>`
+          : ''
+      }
     `;
 
     wrap.querySelectorAll('[data-session-exam]').forEach((btn) => {
@@ -792,6 +814,31 @@ export async function renderScanner(container) {
           'info',
           2200
         );
+      });
+    });
+
+    wrap.querySelectorAll('[data-fpp-switch]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const targetFpp = Number(btn.dataset.fppSwitch);
+        if (targetFpp === Number(currentExam?.template_forms_per_page || 1)) return;
+        btn.disabled = true;
+        try {
+          const updated = await api.updateExamFormsPerPage(currentExam.id, targetFpp);
+          const idx = exams.findIndex((ex) => Number(ex.id) === Number(currentExam.id));
+          if (idx >= 0) exams[idx] = updated;
+          currentExam = updated;
+          const opt = document.querySelector(`#sc-exam-select option[value="${updated.id}"]`);
+          if (opt) {
+            opt.textContent = `${updated.name} • ${formatDate(updated.exam_date)} (A4 ${Number(
+              updated.template_forms_per_page || targetFpp
+            )}'li)`;
+          }
+          renderSessionToggleBar();
+          showToast(`Form formatı A4 ${targetFpp}'li olarak güncellendi!`, 'success');
+        } catch (err) {
+          showToast(err.message || 'Form formatı güncellenemedi', 'error');
+          btn.disabled = false;
+        }
       });
     });
   }
