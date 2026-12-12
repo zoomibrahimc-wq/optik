@@ -1,0 +1,20 @@
+{
+  "name": "LGS Optik Okuma & Analiz",
+  "short_name": "LGS Optik",
+  "description": "Tarayıcı içinde %100 çevrimdışı çalışan mobil LGS ve özel optik form üretici, kamera okuyucu, kalibrasyon ve sınav analiz uygulaması.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0f172a",
+  "theme_color": "#0d9488",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
