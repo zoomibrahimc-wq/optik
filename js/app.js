@@ -5,15 +5,20 @@ import { renderTemplates } from './views/templates.js';
 import { renderExams } from './views/exams.js';
 import { renderScanner } from './views/scanner.js';
 import { renderReports } from './views/reports.js';
+import { renderBackup } from './views/backup.js';
 
 export const state = {
   activeTab: 'dashboard',
   examsScanSubTab: 'scanner', // 'exams' | 'scanner'
   managementSubTab: 'students', // 'students' | 'classes' | 'schools'
   templatesSubTab: 'generator', // 'generator' | 'calibration'
+  reportsSubTab: 'single', // 'single' | 'combined'
   selectedExamId: null,
   selectedReportExamId: null,
+  combinedSozelExamId: null,
+  combinedSayisalExamId: null,
   pendingAnswerKeyExamId: null,
+  focusCreateExam: false,
   schools: [],
   classes: [],
   templates: [],
@@ -32,8 +37,11 @@ function createNavSnapshot() {
     examsScanSubTab: state.examsScanSubTab,
     managementSubTab: state.managementSubTab,
     templatesSubTab: state.templatesSubTab,
+    reportsSubTab: state.reportsSubTab,
     selectedExamId: state.selectedExamId,
     selectedReportExamId: state.selectedReportExamId,
+    combinedSozelExamId: state.combinedSozelExamId,
+    combinedSayisalExamId: state.combinedSayisalExamId,
   };
 }
 
@@ -44,8 +52,11 @@ function snapshotsEqual(a, b) {
     a.examsScanSubTab === b.examsScanSubTab &&
     a.managementSubTab === b.managementSubTab &&
     a.templatesSubTab === b.templatesSubTab &&
+    a.reportsSubTab === b.reportsSubTab &&
     a.selectedExamId === b.selectedExamId &&
-    a.selectedReportExamId === b.selectedReportExamId
+    a.selectedReportExamId === b.selectedReportExamId &&
+    a.combinedSozelExamId === b.combinedSozelExamId &&
+    a.combinedSayisalExamId === b.combinedSayisalExamId
   );
 }
 
@@ -139,14 +150,60 @@ export function closeModal() {
 
 const TAB_META = {
   dashboard: { title: 'LGS Optik', subtitle: 'Akıllı Sınav & OMR Sistemi' },
-  management: { title: 'Okul & Öğrenciler', subtitle: 'Kayıt, Toplu Ekleme & Gelişim' },
+  management: { title: 'Öğrenci Yönetimi', subtitle: 'Okul, Sınıf, Kayıt & Gelişim' },
   templates: { title: 'Optik Formlar', subtitle: 'LGS Üretici & Kalibrasyon' },
   'exams-scan': { title: 'Sınav & Optik Oku', subtitle: 'Cevap Anahtarı & Canlı Tarama' },
-  reports: { title: 'Sınav Raporları', subtitle: 'LGS Puanı, Analiz & Karne' },
+  reports: { title: 'Raporlar', subtitle: 'LGS Puanı, Birleşik Analiz & PDF' },
+  backup: { title: 'Veri Yedekleme & Sıfırlama', subtitle: 'JSON Yedek İndir, Yükle & Sıfırla' },
 };
+
+export function openDrawer() {
+  const drawer = document.getElementById('app-drawer');
+  const backdrop = document.getElementById('drawer-backdrop');
+  const toggleBtn = document.getElementById('drawer-toggle-btn');
+  if (!drawer || !backdrop) return;
+  backdrop.classList.remove('hidden');
+  requestAnimationFrame(() => {
+    backdrop.classList.add('is-open');
+    drawer.classList.add('is-open');
+  });
+  drawer.setAttribute('aria-hidden', 'false');
+  backdrop.setAttribute('aria-hidden', 'false');
+  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+}
+
+export function closeDrawer() {
+  const drawer = document.getElementById('app-drawer');
+  const backdrop = document.getElementById('drawer-backdrop');
+  const toggleBtn = document.getElementById('drawer-toggle-btn');
+  if (!drawer || !backdrop) return;
+  drawer.classList.remove('is-open');
+  backdrop.classList.remove('is-open');
+  drawer.setAttribute('aria-hidden', 'true');
+  backdrop.setAttribute('aria-hidden', 'true');
+  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+  setTimeout(() => {
+    if (!drawer.classList.contains('is-open')) {
+      backdrop.classList.add('hidden');
+    }
+  }, 240);
+}
+
+function updateDrawerActiveItem() {
+  document.querySelectorAll('.drawer-item[data-drawer-tab]').forEach((btn) => {
+    const dTab = btn.dataset.drawerTab;
+    const dSub = btn.dataset.drawerSubtab;
+    let isActive = dTab === state.activeTab;
+    if (isActive && dTab === 'exams-scan' && dSub) {
+      isActive = dSub === state.examsScanSubTab;
+    }
+    btn.classList.toggle('active', isActive);
+  });
+}
 
 export async function navigateTo(tab, options = {}) {
   const prevSnapshot = createNavSnapshot();
+  closeDrawer();
 
   if (activeCleanup) {
     try {
@@ -160,9 +217,13 @@ export async function navigateTo(tab, options = {}) {
   if (options.examsScanSubTab) state.examsScanSubTab = options.examsScanSubTab;
   if (options.managementSubTab) state.managementSubTab = options.managementSubTab;
   if (options.templatesSubTab) state.templatesSubTab = options.templatesSubTab;
+  if (options.reportsSubTab) state.reportsSubTab = options.reportsSubTab;
   if (options.selectedExamId !== undefined) state.selectedExamId = options.selectedExamId;
   if (options.selectedReportExamId !== undefined) state.selectedReportExamId = options.selectedReportExamId;
+  if (options.combinedSozelExamId !== undefined) state.combinedSozelExamId = options.combinedSozelExamId;
+  if (options.combinedSayisalExamId !== undefined) state.combinedSayisalExamId = options.combinedSayisalExamId;
   if (options.pendingAnswerKeyExamId !== undefined) state.pendingAnswerKeyExamId = options.pendingAnswerKeyExamId;
+  if (options.focusCreateExam !== undefined) state.focusCreateExam = Boolean(options.focusCreateExam);
 
   state.activeTab = tab;
 
@@ -182,11 +243,7 @@ export async function navigateTo(tab, options = {}) {
   }
 
   updateHeaderBackButton();
-
-  // Alt navigasyon aktif sınıfı
-  document.querySelectorAll('.nav-item').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tab === tab);
-  });
+  updateDrawerActiveItem();
 
   // Üst başlık
   const meta = TAB_META[tab] || TAB_META.dashboard;
@@ -211,6 +268,8 @@ export async function navigateTo(tab, options = {}) {
       await renderExamsAndScannerShell(mainEl);
     } else if (tab === 'reports') {
       await renderReports(mainEl);
+    } else if (tab === 'backup') {
+      await renderBackup(mainEl);
     }
   } catch (err) {
     mainEl.innerHTML = `
@@ -271,7 +330,7 @@ function initTheme() {
   }
 }
 
-async function checkOfflineStatus() {
+async function checkApiHealth() {
   const pill = document.getElementById('api-status');
   if (!pill) return;
   const textEl = pill.querySelector('.status-text');
@@ -346,18 +405,47 @@ function registerServiceWorker() {
   }
 }
 
+function initDrawerEvents() {
+  const toggleBtn = document.getElementById('drawer-toggle-btn');
+  const closeBtn = document.getElementById('drawer-close-btn');
+  const backdrop = document.getElementById('drawer-backdrop');
+  const drawer = document.getElementById('app-drawer');
+
+  toggleBtn?.addEventListener('click', () => {
+    if (drawer?.classList.contains('is-open')) {
+      closeDrawer();
+    } else {
+      openDrawer();
+    }
+  });
+  closeBtn?.addEventListener('click', closeDrawer);
+  backdrop?.addEventListener('click', closeDrawer);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && drawer?.classList.contains('is-open')) {
+      closeDrawer();
+    }
+  });
+
+  document.querySelectorAll('.drawer-item[data-drawer-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetTab = btn.dataset.drawerTab;
+      const targetSub = btn.dataset.drawerSubtab;
+      const opts = {};
+      if (targetSub) opts.examsScanSubTab = targetSub;
+      closeDrawer();
+      navigateTo(targetTab, opts);
+    });
+  });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
   initModalEvents();
+  initDrawerEvents();
   initHistoryNavigation();
   registerServiceWorker();
 
-  document.querySelectorAll('.nav-item').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      navigateTo(btn.dataset.tab);
-    });
-  });
-
-  checkOfflineStatus();
+  checkApiHealth();
   navigateTo('dashboard', { _fromHistory: true });
 });

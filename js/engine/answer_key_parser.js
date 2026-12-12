@@ -9,27 +9,34 @@
  */
 
 const DEFAULT_SECTION_ALIASES = {
-  turkce: ['turkce', 'turkce testi', 'turk dili'],
+  turkce: ['turkce', 'turkce testi', 'turk dili', 'turk'],
   inkilap: [
     't c inkilap tarihi ve ataturkculuk',
     'tc inkilap tarihi ve ataturkculuk',
     't c inkilap tarihi',
     'tc inkilap tarihi',
+    't c inkilap',
+    'tc inkilap',
     'inkilap tarihi',
     'inkilap tarihi ve ataturkculuk',
+    'inkilap tar',
+    'inkilap t',
     'inkilap',
     'ataturkculuk',
   ],
   din: [
     'din kulturu ve ahlak bilgisi',
     'din kulturu ve ahlak',
+    'din kulturu ve a b',
     'din kulturu',
+    'din k a b',
+    'din k',
     'dkab',
     'din',
   ],
-  ingilizce: ['yabanci dil ingilizce', 'yabanci dil', 'ingilizce', 'english'],
+  ingilizce: ['yabanci dil ingilizce', 'yabanci dil ing', 'yabanci dil', 'ingilizce', 'english', 'ing'],
   matematik: ['matematik', 'mat'],
-  fen: ['fen bilimleri', 'fen ve teknoloji', 'fen'],
+  fen: ['fen bilimleri', 'fen ve teknoloji', 'fen bilgisi', 'fen bil', 'fen b', 'fen'],
 };
 
 const TR_CHAR_MAP = {
@@ -1088,6 +1095,334 @@ async function toUint8Array(fileOrBytes) {
   throw new Error('Geçersiz PDF veri biçimi.');
 }
 
+function extractPagePiecesFromPdfItems(items) {
+  const pieces = [];
+  for (const item of items || []) {
+    const str = String(item.str || '').replace(/[\r\n]+/g, ' ').trim();
+    if (!str) continue;
+    const tm = item.transform || [1, 0, 0, 1, 0, 0];
+    const x = Number(tm[4] ?? 0);
+    const y = Number(tm[5] ?? 0);
+    const rawH = Number(item.height ?? Math.hypot(Number(tm[2] || 0), Number(tm[3] || 10))) || 10;
+    const h = rawH >= 4 && rawH <= 72 ? rawH : 10;
+    const rawW = Number(item.width ?? 0);
+    const w = rawW > 0 ? rawW : Math.max(4, str.length * h * 0.54);
+    pieces.push({ x, y, w, cx: x + w * 0.5, h, str });
+  }
+  return pieces;
+}
+
+function groupPdfPiecesToLines(pieces) {
+  const ordered = [...pieces].sort((a, b) => b.y - a.y || a.x - b.x);
+  const lines = [];
+  for (const p of ordered) {
+    let placed = false;
+    for (const line of lines) {
+      if (Math.abs(p.y - line.y) <= 4.5) {
+        line.items.push(p);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      lines.push({ y: p.y, items: [p] });
+    }
+  }
+  lines.sort((a, b) => b.y - a.y);
+  for (const line of lines) {
+    line.items.sort((a, b) => a.x - b.x);
+  }
+  return lines;
+}
+
+function clusterPdfLineItems(lineItems) {
+  const clusters = [];
+  for (const it of lineItems) {
+    const xStart = Number(it.x);
+    const xEnd = xStart + Number(it.w);
+    const hVal = Number(it.h);
+    if (clusters.length > 0) {
+      const prev = clusters[clusters.length - 1];
+      const gap = xStart - prev.xEnd;
+      const mergeThresh = Math.max(4.0, 0.55 * Math.max(prev.h, hVal));
+      if (gap <= mergeThresh) {
+        prev.xEnd = Math.max(prev.xEnd, xEnd);
+        prev.cx = (prev.x + prev.xEnd) * 0.5;
+        prev.h = Math.max(prev.h, hVal);
+        prev.text = `${prev.text} ${it.str}`.trim();
+        continue;
+      }
+    }
+    clusters.push({
+      x: xStart,
+      xEnd,
+      cx: (xStart + xEnd) * 0.5,
+      h: hVal,
+      text: it.str,
+    });
+  }
+  return clusters;
+}
+
+function matchAnySubject(text, matchers, foreignAliases) {
+  const [secKey, remainder] = matchSectionHeader(text, matchers);
+  if (secKey !== null) {
+    return [secKey, remainder];
+  }
+  if (isForeignSectionHeader(text, foreignAliases)) {
+    return ['__SKIP__', ''];
+  }
+  return [null, text];
+}
+
+function extractPagesSpatialStructured(pagesItems, sectionsSchema) {
+  const matchers = buildSectionMatchers(sectionsSchema);
+  const foreignAliases = buildForeignSectionMatchers(sectionsSchema, matchers);
+  const secByKey = new Map(sectionsSchema.map((s) => [String(s.key), s]));
+
+  let bookletRegions = [[-Infinity, Infinity, 'A']];
+  let sectionRegionsByBooklet = new Map();
+
+  const bookletOrder = [];
+  const bookletSecOrder = new Map();
+  const buckets = new Map();
+  const headerLabels = new Map();
+  const foreignSeenByBooklet = new Map();
+
+  const bucketKey = (bk, sk) => `${bk}\u0000${sk}`;
+
+  function recordBooklet(bk) {
+    if (!bookletOrder.includes(bk)) bookletOrder.push(bk);
+  }
+
+  function recordSection(bk, sk, label) {
+    recordBooklet(bk);
+    if (sk === '__SKIP__') {
+      if (!foreignSeenByBooklet.has(bk)) foreignSeenByBooklet.set(bk, []);
+      const flist = foreignSeenByBooklet.get(bk);
+      if (label && !flist.includes(label)) flist.push(label);
+      return;
+    }
+    if (!bookletSecOrder.has(bk)) bookletSecOrder.set(bk, []);
+    const slist = bookletSecOrder.get(bk);
+    if (!slist.includes(sk)) slist.push(sk);
+    const bKey = bucketKey(bk, sk);
+    if (!headerLabels.has(bKey) && label) headerLabels.set(bKey, label);
+    if (!buckets.has(bKey)) buckets.set(bKey, []);
+  }
+
+  function findBooklet(cx) {
+    for (const [bx0, bx1, code] of bookletRegions) {
+      if (cx >= bx0 && cx < bx1) return code;
+    }
+    return bookletRegions[bookletRegions.length - 1][2];
+  }
+
+  function findSection(bk, cx) {
+    const regs = sectionRegionsByBooklet.get(bk);
+    if (!regs || regs.length === 0) return '__UNASSIGNED__';
+    for (const [sx0, sx1, sk] of regs) {
+      if (cx >= sx0 && cx < sx1) return sk;
+    }
+    return regs[regs.length - 1][2];
+  }
+
+  function appendLineToBucket(bk, sk, lineText) {
+    const bKey = bucketKey(bk, sk);
+    if (!buckets.has(bKey)) buckets.set(bKey, []);
+    buckets.get(bKey).push(lineText);
+  }
+
+  for (const items of pagesItems) {
+    const pieces = extractPagePiecesFromPdfItems(items);
+    if (pieces.length === 0) continue;
+
+    const lines = groupPdfPiecesToLines(pieces);
+    for (const line of lines) {
+      let clusters = clusterPdfLineItems(line.items);
+      if (clusters.length === 0) continue;
+
+      // 1) Kitapçık başlığı satırı tespiti
+      const bkMatches = [];
+      for (let cIdx = 0; cIdx < clusters.length; cIdx += 1) {
+        const cl = clusters[cIdx];
+        const ms = findAllMatches(BOOKLET_REGEX, cl.text);
+        if (ms.length === 0) continue;
+        const tlen = Math.max(1, cl.text.length);
+        const cw = cl.xEnd - cl.x;
+        for (const m of ms) {
+          const code = (m[1] || m[2] || m[3] || 'A').toUpperCase();
+          const mcx =
+            ms.length === 1
+              ? cl.cx
+              : cl.x + (((m.index + (m.index + m[0].length)) * 0.5) / tlen) * cw;
+          bkMatches.push({ cx: mcx, code, cIdx, start: m.index, end: m.index + m[0].length });
+        }
+      }
+
+      if (bkMatches.length > 0) {
+        bkMatches.sort((a, b) => a.cx - b.cx);
+        if (bkMatches.length >= 2) {
+          const newRegs = [];
+          for (let i = 0; i < bkMatches.length; i += 1) {
+            const bx0 = i === 0 ? -Infinity : (bkMatches[i - 1].cx + bkMatches[i].cx) * 0.5;
+            const bx1 =
+              i === bkMatches.length - 1
+                ? Infinity
+                : (bkMatches[i].cx + bkMatches[i + 1].cx) * 0.5;
+            newRegs.push([bx0, bx1, bkMatches[i].code]);
+          }
+          bookletRegions = newRegs;
+        } else {
+          bookletRegions = [[-Infinity, Infinity, bkMatches[0].code]];
+        }
+        sectionRegionsByBooklet = new Map();
+
+        const remainingClusters = [];
+        for (let cIdx = 0; cIdx < clusters.length; cIdx += 1) {
+          const cl = clusters[cIdx];
+          const spans = bkMatches
+            .filter((bm) => bm.cIdx === cIdx)
+            .sort((a, b) => a.start - b.start);
+          if (spans.length > 0) {
+            const parts = [];
+            let pos = 0;
+            for (const sp of spans) {
+              parts.push(cl.text.slice(pos, sp.start));
+              pos = sp.end;
+            }
+            parts.push(cl.text.slice(pos));
+            const rem = parts
+              .join(' ')
+              .replace(/^[\s:\-–—•]+|[\s:\-–—•]+$/g, '')
+              .trim();
+            if (rem) {
+              const [mSk] = matchAnySubject(rem, matchers, foreignAliases);
+              if (mSk !== null) remainingClusters.push({ ...cl, text: rem });
+            }
+          } else {
+            const [mSk] = matchAnySubject(cl.text, matchers, foreignAliases);
+            if (mSk !== null) remainingClusters.push(cl);
+          }
+        }
+        if (remainingClusters.length === 0) continue;
+        clusters = remainingClusters;
+      }
+
+      // 2) Ders başlığı satırı tespiti (tekli veya yan yana çok sütunlu)
+      const subjMatches = [];
+      for (let cIdx = 0; cIdx < clusters.length; cIdx += 1) {
+        const cl = clusters[cIdx];
+        const [sk, rem] = matchAnySubject(cl.text, matchers, foreignAliases);
+        if (sk !== null) {
+          let label;
+          if (sk === '__SKIP__') {
+            label = cl.text;
+          } else {
+            const secName = String(secByKey.get(sk)?.name || sk);
+            label = /[:\-–—]/.test(secName) ? sk : secName;
+          }
+          subjMatches.push({ cIdx, sk, rem, label });
+        }
+      }
+
+      if (subjMatches.length > 0) {
+        const byBk = new Map();
+        for (const sm of subjMatches) {
+          const cl = clusters[sm.cIdx];
+          const bk = findBooklet(cl.cx);
+          if (!byBk.has(bk)) byBk.set(bk, []);
+          byBk.get(bk).push({ ...sm, hcx: cl.cx });
+        }
+
+        for (const [bk, itemsList] of byBk.entries()) {
+          itemsList.sort((a, b) => a.hcx - b.hcx);
+          let bkMin = -Infinity;
+          let bkMax = Infinity;
+          for (const [bx0, bx1, bcode] of bookletRegions) {
+            if (bcode === bk && itemsList[0].hcx >= bx0 && itemsList[0].hcx < bx1) {
+              bkMin = bx0;
+              bkMax = bx1;
+              break;
+            }
+          }
+
+          const secRegs = [];
+          for (let i = 0; i < itemsList.length; i += 1) {
+            const it = itemsList[i];
+            const sx0 = i === 0 ? bkMin : (itemsList[i - 1].hcx + it.hcx) * 0.5;
+            const sx1 = i === itemsList.length - 1 ? bkMax : (it.hcx + itemsList[i + 1].hcx) * 0.5;
+            secRegs.push([sx0, sx1, it.sk]);
+            recordSection(bk, it.sk, it.label);
+            if (it.rem && it.sk !== '__SKIP__') {
+              appendLineToBucket(bk, it.sk, it.rem);
+            }
+          }
+          sectionRegionsByBooklet.set(bk, secRegs);
+        }
+
+        const matchedCidxs = new Set(subjMatches.map((sm) => sm.cIdx));
+        const lineBuckets = new Map();
+        for (let cIdx = 0; cIdx < clusters.length; cIdx += 1) {
+          if (matchedCidxs.has(cIdx)) continue;
+          const cl = clusters[cIdx];
+          const bk = findBooklet(cl.cx);
+          const sk = findSection(bk, cl.cx);
+          if (sk !== '__SKIP__' && sk !== '__UNASSIGNED__') {
+            const bKey = bucketKey(bk, sk);
+            if (!lineBuckets.has(bKey)) lineBuckets.set(bKey, [bk, sk, []]);
+            lineBuckets.get(bKey)[2].push(cl.text);
+          }
+        }
+        for (const [, [bk, sk, parts]] of lineBuckets.entries()) {
+          appendLineToBucket(bk, sk, parts.join(' '));
+        }
+        continue;
+      }
+
+      // 3) Normal içerik satırı
+      const lineBuckets = new Map();
+      for (const cl of clusters) {
+        const bk = findBooklet(cl.cx);
+        const sk = findSection(bk, cl.cx);
+        if (sk === '__SKIP__') continue;
+        recordBooklet(bk);
+        const bKey = bucketKey(bk, sk);
+        if (!lineBuckets.has(bKey)) lineBuckets.set(bKey, [bk, sk, []]);
+        lineBuckets.get(bKey)[2].push(cl.text);
+      }
+      for (const [, [bk, sk, parts]] of lineBuckets.entries()) {
+        appendLineToBucket(bk, sk, parts.join(' '));
+      }
+    }
+  }
+
+  const outLines = [];
+  for (const bk of bookletOrder) {
+    outLines.push(`${bk} KİTAPÇIĞI`);
+    const ownSecs = (bookletSecOrder.get(bk) || []).filter(
+      (sk) => sk !== '__UNASSIGNED__' && sk !== '__SKIP__'
+    );
+    if (ownSecs.length > 0) {
+      for (const sk of ownSecs) {
+        const bKey = bucketKey(bk, sk);
+        outLines.push(headerLabels.get(bKey) || sk);
+        const lines = buckets.get(bKey) || [];
+        for (const ln of lines) outLines.push(ln);
+      }
+    } else if ((foreignSeenByBooklet.get(bk) || []).length > 0) {
+      for (const flabel of foreignSeenByBooklet.get(bk)) {
+        outLines.push(flabel);
+      }
+    } else {
+      const lines = buckets.get(bucketKey(bk, '__UNASSIGNED__')) || [];
+      for (const ln of lines) outLines.push(ln);
+    }
+  }
+
+  return outLines.join('\n').trim();
+}
+
 function extractVisualLinesFromPdfItems(items) {
   const pieces = [];
   for (const item of items || []) {
@@ -1189,18 +1524,34 @@ export async function parseAnswerKeyFromPdf(fileOrBytes, sectionsSchema) {
   }
 
   const pageTexts = [];
+  const pagesItems = [];
   for (let p = 1; p <= pdf.numPages; p += 1) {
     const page = await pdf.getPage(p);
     const tc = await page.getTextContent();
-    const pageStr = extractVisualLinesFromPdfItems(tc.items);
+    const items = tc?.items || [];
+    pagesItems.push(items);
+    const pageStr = extractVisualLinesFromPdfItems(items);
     if (pageStr) pageTexts.push(pageStr);
   }
 
   const combinedText = pageTexts.join('\n').trim();
   if (combinedText) {
-    const textRes = parseAnswerKeyFromText(combinedText, sectionsSchema);
-    if (textRes.parsed_count > 0) {
-      return textRes;
+    const visualRes = parseAnswerKeyFromText(combinedText, sectionsSchema);
+    const spatialText = extractPagesSpatialStructured(pagesItems, sectionsSchema);
+    if (spatialText) {
+      const spatialRes = parseAnswerKeyFromText(spatialText, sectionsSchema);
+      if (
+        spatialRes.parsed_count > visualRes.parsed_count ||
+        (spatialRes.parsed_count === visualRes.parsed_count &&
+          spatialRes.warnings.length < visualRes.warnings.length)
+      ) {
+        if (spatialRes.parsed_count > 0) {
+          return spatialRes;
+        }
+      }
+    }
+    if (visualRes.parsed_count > 0) {
+      return visualRes;
     }
   }
 

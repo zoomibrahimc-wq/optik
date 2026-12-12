@@ -26,7 +26,9 @@ import {
 } from './engine/lgs_calculator.js';
 import * as omrEngine from './engine/omr_engine.js';
 import {
+  generateExamReportPdf,
   generateOpticalFormPdfAndLayout,
+  generateStudentAllExamsPdf,
   generateStudentReportCardPdf,
 } from './engine/pdf_generator.js';
 import {
@@ -115,15 +117,21 @@ async function getTemplatesMap() {
   return new Map(templates.map((t) => [Number(t.id), t]));
 }
 
-function enrichExam(exam, templatesMap, schoolsMap) {
+function enrichExam(exam, templatesMap, schoolsMap, resultCountsMap = null) {
   const tpl = templatesMap.get(Number(exam.template_id));
   const school = exam.school_id ? schoolsMap.get(Number(exam.school_id)) : null;
   let sections = Array.isArray(tpl?.sections_json) ? tpl.sections_json : [];
   if (sections.length === 0 && Array.isArray(tpl?.layout_json?.sections)) {
     sections = tpl.layout_json.sections;
   }
+  const resultCount = resultCountsMap
+    ? resultCountsMap.get(Number(exam.id)) || 0
+    : Number(exam.result_count || 0);
   return {
     ...exam,
+    exam_group_id: exam.exam_group_id ?? null,
+    session_type: exam.session_type || 'single',
+    result_count: resultCount,
     template_name: tpl?.name || '',
     template_type: tpl?.template_type || '',
     template_mode: tpl?.mode || 'generated',
@@ -135,12 +143,48 @@ function enrichExam(exam, templatesMap, schoolsMap) {
 }
 
 async function getEnrichedExamOrThrow(examId) {
-  const exam = await getById('exams', Number(examId));
+  const eid = Number(examId);
+  const exam = await getById('exams', eid);
   if (!exam) throw new Error('Sınav bulunamadı.');
-  const [templatesMap, schoolsMap] = await Promise.all([getTemplatesMap(), getSchoolsMap()]);
+  const [templatesMap, schoolsMap, allResults] = await Promise.all([
+    getTemplatesMap(),
+    getSchoolsMap(),
+    getAll('exam_results'),
+  ]);
   const tpl = templatesMap.get(Number(exam.template_id)) || null;
-  const enriched = enrichExam(exam, templatesMap, schoolsMap);
-  return { exam: enriched, template: tpl };
+  const resultCountsMap = new Map();
+  let cnt = 0;
+  for (const r of allResults) {
+    if (Number(r.exam_id) === eid) cnt += 1;
+  }
+  resultCountsMap.set(eid, cnt);
+  const enriched = enrichExam(exam, templatesMap, schoolsMap, resultCountsMap);
+  return { exam: enriched, template: tpl, rawExam: exam };
+}
+
+function mergeBookletAnswerKeys(existingKey, newKey, explicitBooklet = null) {
+  const existing = existingKey && typeof existingKey === 'object' ? existingKey : {};
+  const incoming = newKey && typeof newKey === 'object' ? newKey : {};
+  const isBookletObj = (obj) =>
+    Object.entries(obj).some(
+      ([k, v]) =>
+        ['A', 'B', 'C', 'D', 'E'].includes(String(k).trim().toUpperCase()) &&
+        v &&
+        typeof v === 'object'
+    );
+
+  if (explicitBooklet && !isBookletObj(incoming)) {
+    const bCode = String(explicitBooklet).trim().toUpperCase();
+    if (isBookletObj(existing)) {
+      return { ...existing, [bCode]: incoming };
+    }
+    return { [bCode]: incoming };
+  }
+
+  if (isBookletObj(existing) && isBookletObj(incoming)) {
+    return { ...existing, ...incoming };
+  }
+  return incoming;
 }
 
 async function buildEnrichedStudentsMap() {
@@ -624,13 +668,19 @@ export const api = {
 
   // Sınavlar & Cevap Anahtarı
   getExams: async () => {
-    const [exams, templatesMap, schoolsMap] = await Promise.all([
+    const [exams, templatesMap, schoolsMap, allResults] = await Promise.all([
       getAll('exams'),
       getTemplatesMap(),
       getSchoolsMap(),
+      getAll('exam_results'),
     ]);
+    const resultCountsMap = new Map();
+    for (const r of allResults) {
+      const eid = Number(r.exam_id);
+      resultCountsMap.set(eid, (resultCountsMap.get(eid) || 0) + 1);
+    }
     return exams
-      .map((ex) => enrichExam(ex, templatesMap, schoolsMap))
+      .map((ex) => enrichExam(ex, templatesMap, schoolsMap, resultCountsMap))
       .sort((a, b) => Number(b.id) - Number(a.id));
   },
 
@@ -659,10 +709,127 @@ export const api = {
       template_id: templateId,
       school_id: schoolId,
       exam_date: examDate,
+      exam_group_id: data?.exam_group_id ?? null,
+      session_type: data?.session_type || 'single',
       answer_key_json: data?.answer_key || {},
     });
     const { exam } = await getEnrichedExamOrThrow(created.id);
     return exam;
+  },
+
+  createLgsExamPair: async (data = {}) => {
+    const name = String(data?.name || '').trim();
+    if (!name) throw new Error('Sınav adı boş olamaz.');
+
+    let schoolId = null;
+    let schoolName = 'Genel LGS Sınavı';
+    if (data?.school_id !== undefined && data?.school_id !== null && String(data.school_id).trim() !== '') {
+      schoolId = Number(data.school_id);
+      const sch = await getById('schools', schoolId);
+      if (!sch) throw new Error('Seçilen okul bulunamadı.');
+      schoolName = sch.name || schoolName;
+    }
+
+    const examDate = String(data?.exam_date || '').trim() || new Date().toISOString().slice(0, 10);
+    const allTemplates = (await getAll('templates')).sort((a, b) => Number(b.id) - Number(a.id));
+
+    let sozelTemplateId = data?.sozel_template_id ? Number(data.sozel_template_id) : null;
+    if (sozelTemplateId) {
+      const tpl = await getById('templates', sozelTemplateId);
+      if (!tpl) throw new Error('Seçilen Sözel şablonu bulunamadı.');
+    } else {
+      const foundSozel = allTemplates.find(
+        (t) => String(t.template_type || '').toLowerCase() === 'lgs_sozel'
+      );
+      if (foundSozel) {
+        sozelTemplateId = Number(foundSozel.id);
+      } else {
+        const createdSozelTpl = await api.generateTemplate({
+          name: 'LGS Sözel (Otomatik)',
+          template_type: 'lgs_sozel',
+          school_name: schoolName,
+          student_no_digits: 5,
+          forms_per_page: 1,
+        });
+        sozelTemplateId = Number(createdSozelTpl.id);
+      }
+    }
+
+    let sayisalTemplateId = data?.sayisal_template_id ? Number(data.sayisal_template_id) : null;
+    if (sayisalTemplateId) {
+      const tpl = await getById('templates', sayisalTemplateId);
+      if (!tpl) throw new Error('Seçilen Sayısal şablonu bulunamadı.');
+    } else {
+      const foundSayisal = allTemplates.find(
+        (t) => String(t.template_type || '').toLowerCase() === 'lgs_sayisal'
+      );
+      if (foundSayisal) {
+        sayisalTemplateId = Number(foundSayisal.id);
+      } else {
+        const createdSayisalTpl = await api.generateTemplate({
+          name: 'LGS Sayısal (Otomatik)',
+          template_type: 'lgs_sayisal',
+          school_name: schoolName,
+          student_no_digits: 5,
+          forms_per_page: 1,
+        });
+        sayisalTemplateId = Number(createdSayisalTpl.id);
+      }
+    }
+
+    const groupId = makeUuid().slice(0, 12);
+    const sozelCreated = await add('exams', {
+      name: `${name} (Sözel)`,
+      template_id: sozelTemplateId,
+      school_id: schoolId,
+      exam_date: examDate,
+      exam_group_id: groupId,
+      session_type: 'sozel',
+      answer_key_json: {},
+    });
+    const sayisalCreated = await add('exams', {
+      name: `${name} (Sayısal)`,
+      template_id: sayisalTemplateId,
+      school_id: schoolId,
+      exam_date: examDate,
+      exam_group_id: groupId,
+      session_type: 'sayisal',
+      answer_key_json: {},
+    });
+
+    const [{ exam: sozelExam }, { exam: sayisalExam }] = await Promise.all([
+      getEnrichedExamOrThrow(sozelCreated.id),
+      getEnrichedExamOrThrow(sayisalCreated.id),
+    ]);
+
+    return {
+      ok: true,
+      group_id: groupId,
+      name,
+      exam_date: examDate,
+      sozel_exam: sozelExam,
+      sayisal_exam: sayisalExam,
+    };
+  },
+
+  deleteExamGroup: async (groupId) => {
+    const gid = String(groupId || '').trim();
+    if (!gid) throw new Error('Geçersiz sınav grup kimliği.');
+    const exams = await getAll('exams');
+    const targets = exams.filter((ex) => String(ex.exam_group_id || '') === gid);
+    if (targets.length === 0) throw new Error('Sınav grubu bulunamadı.');
+
+    const targetIds = new Set(targets.map((ex) => Number(ex.id)));
+    const results = await getAll('exam_results');
+    for (const r of results) {
+      if (targetIds.has(Number(r.exam_id))) {
+        await remove('exam_results', r.id);
+      }
+    }
+    for (const ex of targets) {
+      await remove('exams', ex.id);
+    }
+    return { ok: true, group_id: gid, deleted_ids: Array.from(targetIds) };
   },
 
   deleteExam: async (id) => {
@@ -726,6 +893,155 @@ export const api = {
       expected_count: parsed?.expected_count ?? 0,
       warnings: parsed?.warnings || [],
       raw_text_preview: parsed?.raw_text_preview || '',
+    };
+  },
+
+  parseGroupAnswerKeyPdf: async (groupId, file, opts = {}) => {
+    const gid = String(groupId || '').trim();
+    const exams = await getAll('exams');
+    const groupExams = exams.filter((ex) => String(ex.exam_group_id || '') === gid);
+    const sozelRaw = groupExams.find((ex) => ex.session_type === 'sozel');
+    const sayisalRaw = groupExams.find((ex) => ex.session_type === 'sayisal');
+    if (!sozelRaw || !sayisalRaw) {
+      throw new Error('Bu gruba ait Sözel ve Sayısal oturum sınavları bulunamadı.');
+    }
+
+    const [{ exam: sozelExam }, { exam: sayisalExam }] = await Promise.all([
+      getEnrichedExamOrThrow(sozelRaw.id),
+      getEnrichedExamOrThrow(sayisalRaw.id),
+    ]);
+
+    const [sozelRes, sayisalRes] = await Promise.all([
+      parserParsePdf(file, sozelExam.sections),
+      parserParsePdf(file, sayisalExam.sections),
+    ]);
+
+    const sozelAnswers = sozelRes?.answers || {};
+    const sayisalAnswers = sayisalRes?.answers || {};
+    const autoSave = opts?.autoSave !== false;
+
+    let sozelSaved = false;
+    let sayisalSaved = false;
+    if (autoSave) {
+      if ((sozelRes?.parsed_count ?? 0) > 0) {
+        const mergedSozel = mergeBookletAnswerKeys(sozelRaw.answer_key_json, sozelAnswers);
+        await put('exams', { ...sozelRaw, answer_key_json: mergedSozel });
+        sozelSaved = true;
+      }
+      if ((sayisalRes?.parsed_count ?? 0) > 0) {
+        const mergedSayisal = mergeBookletAnswerKeys(sayisalRaw.answer_key_json, sayisalAnswers);
+        await put('exams', { ...sayisalRaw, answer_key_json: mergedSayisal });
+        sayisalSaved = true;
+      }
+    }
+
+    const warnings = Array.from(
+      new Set([...(sozelRes?.warnings || []), ...(sayisalRes?.warnings || [])].filter(Boolean))
+    );
+
+    return {
+      ok: true,
+      saved: Boolean(sozelSaved || sayisalSaved),
+      sozel_exam_id: sozelExam.id,
+      sayisal_exam_id: sayisalExam.id,
+      sozel_parsed: sozelRes?.parsed_count ?? 0,
+      sayisal_parsed: sayisalRes?.parsed_count ?? 0,
+      sozel_expected: sozelRes?.expected_count ?? 0,
+      sayisal_expected: sayisalRes?.expected_count ?? 0,
+      sozel_answers: sozelAnswers,
+      sayisal_answers: sayisalAnswers,
+      warnings,
+    };
+  },
+
+  parseGroupAnswerKeyImage: async (groupId, file, optsOrBooklet = null) => {
+    const gid = String(groupId || '').trim();
+    const exams = await getAll('exams');
+    const groupExams = exams.filter((ex) => String(ex.exam_group_id || '') === gid);
+    const sozelRaw = groupExams.find((ex) => ex.session_type === 'sozel');
+    const sayisalRaw = groupExams.find((ex) => ex.session_type === 'sayisal');
+    if (!sozelRaw || !sayisalRaw) {
+      throw new Error('Bu gruba ait Sözel ve Sayısal oturum sınavları bulunamadı.');
+    }
+
+    const explicitBooklet =
+      typeof optsOrBooklet === 'string'
+        ? optsOrBooklet.trim().toUpperCase() || null
+        : optsOrBooklet?.booklet
+        ? String(optsOrBooklet.booklet).trim().toUpperCase()
+        : null;
+    const autoSave =
+      typeof optsOrBooklet === 'object' && optsOrBooklet !== null
+        ? optsOrBooklet.autoSave !== false
+        : true;
+
+    const [
+      { exam: sozelExam, template: sozelTpl },
+      { exam: sayisalExam, template: sayisalTpl },
+    ] = await Promise.all([
+      getEnrichedExamOrThrow(sozelRaw.id),
+      getEnrichedExamOrThrow(sayisalRaw.id),
+    ]);
+
+    const [sozelRes, sayisalRes] = await Promise.all([
+      parserParseImage(
+        file,
+        sozelExam.sections,
+        sozelTpl?.layout_json || null,
+        sozelTpl?.reference_image_data || null,
+        omrEngine
+      ),
+      parserParseImage(
+        file,
+        sayisalExam.sections,
+        sayisalTpl?.layout_json || null,
+        sayisalTpl?.reference_image_data || null,
+        omrEngine
+      ),
+    ]);
+
+    const sozelAnswers = sozelRes?.answers || {};
+    const sayisalAnswers = sayisalRes?.answers || {};
+
+    let sozelSaved = false;
+    let sayisalSaved = false;
+    if (autoSave) {
+      if ((sozelRes?.parsed_count ?? 0) > 0) {
+        const mergedSozel = mergeBookletAnswerKeys(
+          sozelRaw.answer_key_json,
+          sozelAnswers,
+          explicitBooklet
+        );
+        await put('exams', { ...sozelRaw, answer_key_json: mergedSozel });
+        sozelSaved = true;
+      }
+      if ((sayisalRes?.parsed_count ?? 0) > 0) {
+        const mergedSayisal = mergeBookletAnswerKeys(
+          sayisalRaw.answer_key_json,
+          sayisalAnswers,
+          explicitBooklet
+        );
+        await put('exams', { ...sayisalRaw, answer_key_json: mergedSayisal });
+        sayisalSaved = true;
+      }
+    }
+
+    const warnings = Array.from(
+      new Set([...(sozelRes?.warnings || []), ...(sayisalRes?.warnings || [])].filter(Boolean))
+    );
+
+    return {
+      ok: true,
+      saved: Boolean(sozelSaved || sayisalSaved),
+      sozel_exam_id: sozelExam.id,
+      sayisal_exam_id: sayisalExam.id,
+      sozel_parsed: sozelRes?.parsed_count ?? 0,
+      sayisal_parsed: sayisalRes?.parsed_count ?? 0,
+      sozel_expected: sozelRes?.expected_count ?? 0,
+      sayisal_expected: sayisalRes?.expected_count ?? 0,
+      sozel_answers: sozelAnswers,
+      sayisal_answers: sayisalAnswers,
+      warnings,
     };
   },
 
@@ -901,6 +1217,20 @@ export const api = {
     return buildCombinedLgsReport(sozelExam, sozelResults, sayisalExam, sayisalResults, studentsMap);
   },
 
+  downloadExamPdf: async (examId) => {
+    const report = await api.getExamReport(examId);
+    const pdfBlob = await generateExamReportPdf(report);
+    triggerBlobDownload(pdfBlob, `sinav_${examId}_rapor.pdf`);
+    return { ok: true };
+  },
+
+  downloadCombinedPdf: async (sozelExamId, sayisalExamId) => {
+    const report = await api.getCombinedExamReport(sozelExamId, sayisalExamId);
+    const pdfBlob = await generateExamReportPdf(report);
+    triggerBlobDownload(pdfBlob, `birlesik_lgs_${sozelExamId}_${sayisalExamId}_rapor.pdf`);
+    return { ok: true };
+  },
+
   downloadExamCsv: async (examId) => {
     const report = await api.getExamReport(examId);
     const csvText = buildExamCsvContent(report, false);
@@ -1015,6 +1345,13 @@ export const api = {
       ...history,
       average_lgs_score: history.summary?.avg_lgs_score ?? 0,
     };
+  },
+
+  downloadStudentAllExamsPdf: async (studentId) => {
+    const history = await api.getStudentReport(studentId);
+    const pdfBlob = await generateStudentAllExamsPdf(history);
+    triggerBlobDownload(pdfBlob, `ogrenci_${studentId}_tum_sinavlar.pdf`);
+    return { ok: true };
   },
 
   // Yedekleme & Sıfırlama

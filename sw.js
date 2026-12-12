@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lgs-optik-offline-v1';
+const CACHE_NAME = 'lgs-optik-offline-v3';
 
 const SHELL_ASSETS = [
   './',
@@ -16,6 +16,7 @@ const SHELL_ASSETS = [
   './js/engine/pdf_generator.js',
   './js/engine/answer_key_parser.js',
   './js/views/dashboard.js',
+  './js/views/backup.js',
   './js/views/management.js',
   './js/views/templates.js',
   './js/views/exams.js',

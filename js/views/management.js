@@ -580,6 +580,40 @@ function openBulkStudentModal(schools, classes, onDone) {
   });
 }
 
+const STUDENT_PROFILE_SUBJECTS = [
+  { key: 'turkce', short: 'TR', name: 'Türkçe', aliases: ['turkce', 'turk'] },
+  { key: 'inkilap', short: 'İNK', name: 'T.C. İnkılap', aliases: ['inkilap', 'tc_inkilap', 't_c_inkilap', 'tarih'] },
+  { key: 'din', short: 'DİN', name: 'Din Kültürü', aliases: ['din', 'din_kulturu', 'dkab'] },
+  { key: 'ingilizce', short: 'İNG', name: 'İngilizce', aliases: ['ingilizce', 'ing', 'yabanci_dil'] },
+  { key: 'matematik', short: 'MAT', name: 'Matematik', aliases: ['matematik', 'mat'] },
+  { key: 'fen', short: 'FEN', name: 'Fen Bilimleri', aliases: ['fen', 'fen_bilimleri', 'fen_bilgisi'] },
+];
+
+function findStudentSectionScore(secScores, subj) {
+  if (!secScores || typeof secScores !== 'object') return null;
+  if (secScores[subj.key] && typeof secScores[subj.key] === 'object') {
+    return secScores[subj.key];
+  }
+  const aliases = subj.aliases || [subj.key];
+  for (const [k, v] of Object.entries(secScores)) {
+    if (!v || typeof v !== 'object') continue;
+    const normK = String(k).toLocaleLowerCase('tr-TR').replace(/[^a-z0-9]/g, '_');
+    const normName = String(v.name || '')
+      .toLocaleLowerCase('tr-TR')
+      .replace(/ö/g, 'o')
+      .replace(/ü/g, 'u')
+      .replace(/ı/g, 'i')
+      .replace(/ş/g, 's')
+      .replace(/ğ/g, 'g')
+      .replace(/ç/g, 'c')
+      .replace(/[^a-z0-9]/g, '_');
+    if (aliases.some((a) => normK.includes(a) || normName.includes(a))) {
+      return v;
+    }
+  }
+  return null;
+}
+
 async function openStudentProfileModal(studentId) {
   openModal('Öğrenci LGS Gelişim Profili', `<div class="loading-state"><div class="spinner"></div><p>Profil yükleniyor...</p></div>`);
   const bodyEl = document.getElementById('modal-body');
@@ -609,7 +643,7 @@ async function openStudentProfileModal(studentId) {
 
     bodyEl.innerHTML = `
       <div class="view-stack">
-        <div class="list-item">
+        <div class="list-item" style="flex-wrap:wrap;">
           <div class="list-item-main">
             <div class="list-item-title">${escapeHtml(student.first_name || '')} ${escapeHtml(student.last_name || student.student_name || '')}</div>
             <div class="list-item-meta">
@@ -618,7 +652,12 @@ async function openStudentProfileModal(studentId) {
               <span>${escapeHtml(student.school_name || '')} ${escapeHtml(student.class_name || '')}</span>
             </div>
           </div>
-          <span class="badge badge-primary">${history.length} Sınav</span>
+          <div class="btn-row">
+            <span class="badge badge-primary">${history.length} Sınav</span>
+            <button type="button" id="stu-all-exams-pdf-btn" class="btn btn-primary btn-sm">
+              📄 Tüm Sınavlar Ek Raporu (PDF İndir)
+            </button>
+          </div>
         </div>
 
         <div class="grid-3">
@@ -665,6 +704,71 @@ async function openStudentProfileModal(studentId) {
             : ''
         }
 
+        <div class="card" style="padding: 12px;">
+          <div class="card-header" style="margin-bottom:8px;">
+            <h3 class="card-title" style="font-size:0.92rem;">📋 Girdiği Tüm Sınavlar Ek Raporu</h3>
+            <span class="badge badge-secondary">Kronolojik</span>
+          </div>
+          ${
+            history.length === 0
+              ? `<div class="empty-state" style="padding:12px;"><p>Bu öğrenci için henüz sınav okuması kaydedilmemiş.</p></div>`
+              : `<div class="table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Tarih</th>
+                        <th>Sınav Adı</th>
+                        ${STUDENT_PROFILE_SUBJECTS.map((s) => `<th title="${escapeHtml(s.name)}">${escapeHtml(s.short)}</th>`).join('')}
+                        <th>D/Y/B</th>
+                        <th>Top. Net</th>
+                        <th>LGS Puan</th>
+                        <th>Dilim</th>
+                        <th>Karne</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${history
+                        .map((r) => {
+                          const resId = r.id || r.result_id;
+                          const secScores = r.section_scores || {};
+                          const pct = Number(r.percentile_estimate ?? r.percentile ?? 0).toFixed(2);
+                          const dateStr = formatDate(r.exam_date || r.created_at);
+                          const subjCells = STUDENT_PROFILE_SUBJECTS.map((subj) => {
+                            const sc = findStudentSectionScore(secScores, subj);
+                            if (!sc) return `<td><span style="color:var(--text-muted);">—</span></td>`;
+                            return `<td><strong>${Number(sc.net ?? 0).toFixed(2)}</strong></td>`;
+                          }).join('');
+                          return `
+                            <tr>
+                              <td style="white-space:nowrap;">${escapeHtml(dateStr)}</td>
+                              <td>
+                                <div class="exam-title-inline" style="font-size:0.84rem;">
+                                  <span>${escapeHtml(r.exam_name || `Sınav #${r.exam_id}`)}</span>
+                                  <span class="exam-date-pill">📅 ${escapeHtml(dateStr)}</span>
+                                </div>
+                              </td>
+                              ${subjCells}
+                              <td style="white-space:nowrap;">${r.total_correct ?? 0}/${r.total_wrong ?? 0}/${r.total_empty ?? 0}</td>
+                              <td><strong>${Number(r.total_net || 0).toFixed(2)}</strong></td>
+                              <td><strong style="color:var(--primary);">${Number(r.lgs_score || 0).toFixed(2)}</strong></td>
+                              <td>%${pct}</td>
+                              <td>
+                                ${
+                                  resId
+                                    ? `<button type="button" class="btn btn-soft btn-sm" data-stu-res-pdf="${resId}">PDF</button>`
+                                    : '—'
+                                }
+                              </td>
+                            </tr>
+                          `;
+                        })
+                        .join('')}
+                    </tbody>
+                  </table>
+                </div>`
+          }
+        </div>
+
         <div>
           <h3 class="card-title" style="font-size:0.92rem; margin-bottom:8px;">🗂️ Sınav Geçmişi</h3>
           ${
@@ -673,29 +777,32 @@ async function openStudentProfileModal(studentId) {
               : `<div class="list-stack">
                   ${[...history]
                     .reverse()
-                    .map(
-                      (r) => `
-                    <div class="list-item">
-                      <div class="list-item-main">
-                        <div class="list-item-title">${escapeHtml(r.exam_name || `Sınav #${r.exam_id}`)}</div>
-                        <div class="list-item-meta">
-                          <span>${escapeHtml(formatDate(r.exam_date || r.created_at))}</span>
-                          <span>•</span>
-                          <span>D:${r.total_correct ?? 0} Y:${r.total_wrong ?? 0} B:${r.total_empty ?? 0}</span>
-                          <span>•</span>
-                          <strong>${Number(r.total_net || 0).toFixed(2)} Net</strong>
-                        </div>
-                      </div>
-                      <div style="text-align:right;">
-                        <div style="font-weight:800; color:var(--primary); font-size:1rem;">${Number(r.lgs_score || 0).toFixed(2)}</div>
-                        ${
-                          r.id || r.result_id
-                            ? `<button type="button" class="btn btn-outline btn-sm" style="margin-top:4px;" data-dl-result-pdf="${r.id || r.result_id}">Karne PDF</button>`
-                            : ''
-                        }
-                      </div>
-                    </div>`
-                    )
+                    .map((r) => {
+                      const resId = r.id || r.result_id;
+                      const dateStr = formatDate(r.exam_date || r.created_at);
+                      return `
+                        <div class="list-item">
+                          <div class="list-item-main">
+                            <div class="exam-title-inline">
+                              <span>${escapeHtml(r.exam_name || `Sınav #${r.exam_id}`)}</span>
+                              <span class="exam-date-pill">📅 ${escapeHtml(dateStr)}</span>
+                            </div>
+                            <div class="list-item-meta">
+                              <span>D:${r.total_correct ?? 0} Y:${r.total_wrong ?? 0} B:${r.total_empty ?? 0}</span>
+                              <span>•</span>
+                              <strong>${Number(r.total_net || 0).toFixed(2)} Net</strong>
+                            </div>
+                          </div>
+                          <div style="text-align:right;">
+                            <div style="font-weight:800; color:var(--primary); font-size:1rem;">${Number(r.lgs_score || 0).toFixed(2)}</div>
+                            ${
+                              resId
+                                ? `<button type="button" class="btn btn-outline btn-sm" style="margin-top:4px;" data-stu-res-pdf="${resId}">Karne PDF</button>`
+                                : ''
+                            }
+                          </div>
+                        </div>`;
+                    })
                     .join('')}
                 </div>`
           }
@@ -703,10 +810,28 @@ async function openStudentProfileModal(studentId) {
       </div>
     `;
 
-    bodyEl.querySelectorAll('[data-dl-result-pdf]').forEach((btn) => {
+    bodyEl.querySelector('#stu-all-exams-pdf-btn')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
+      const prev = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'PDF Hazırlanıyor...';
+      try {
+        await api.downloadStudentAllExamsPdf(studentId);
+        showToast('Tüm sınavlar ek raporu PDF indirildi', 'success');
+      } catch (err) {
+        showToast(err.message || 'PDF raporu indirilemedi', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prev;
+      }
+    });
+
+    bodyEl.querySelectorAll('[data-stu-res-pdf]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const resId = Number(btn.dataset.dlResultPdf);
+        const resId = Number(btn.dataset.stuResPdf);
+        const prev = btn.textContent;
         btn.disabled = true;
+        btn.textContent = '...';
         try {
           await api.downloadResultPdf(resId);
           showToast('Karne PDF indirildi', 'success');
@@ -714,6 +839,7 @@ async function openStudentProfileModal(studentId) {
           showToast(err.message || 'Karne PDF oluşturulamadı', 'error');
         } finally {
           btn.disabled = false;
+          btn.textContent = prev;
         }
       });
     });

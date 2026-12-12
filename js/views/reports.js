@@ -73,6 +73,103 @@ export async function renderReports(container) {
    Tek Sınav Raporu Sekmesi
    ========================================================================== */
 
+const CANONICAL_LGS_SUBJECTS = [
+  { key: 'turkce', short: 'TR', name: 'Türkçe', aliases: ['turkce', 'turk'] },
+  { key: 'inkilap', short: 'İNK', name: 'T.C. İnkılap', aliases: ['inkilap', 'tc_inkilap', 't_c_inkilap', 'tarih'] },
+  { key: 'din', short: 'DİN', name: 'Din Kültürü', aliases: ['din', 'din_kulturu', 'dkab'] },
+  { key: 'ingilizce', short: 'İNG', name: 'İngilizce', aliases: ['ingilizce', 'ing', 'yabanci_dil'] },
+  { key: 'matematik', short: 'MAT', name: 'Matematik', aliases: ['matematik', 'mat'] },
+  { key: 'fen', short: 'FEN', name: 'Fen Bilimleri', aliases: ['fen', 'fen_bilimleri', 'fen_bilgisi'] },
+];
+
+function findSectionScoreEntry(secScores, subj) {
+  if (!secScores || typeof secScores !== 'object') return null;
+  if (secScores[subj.key] && typeof secScores[subj.key] === 'object') {
+    return secScores[subj.key];
+  }
+  const aliases = subj.aliases || [subj.key];
+  for (const [k, v] of Object.entries(secScores)) {
+    if (!v || typeof v !== 'object') continue;
+    const normK = String(k).toLocaleLowerCase('tr-TR').replace(/[^a-z0-9]/g, '_');
+    const normName = String(v.name || '')
+      .toLocaleLowerCase('tr-TR')
+      .replace(/ö/g, 'o')
+      .replace(/ü/g, 'u')
+      .replace(/ı/g, 'i')
+      .replace(/ş/g, 's')
+      .replace(/ğ/g, 'g')
+      .replace(/ç/g, 'c')
+      .replace(/[^a-z0-9]/g, '_');
+    if (aliases.some((a) => normK.includes(a) || normName.includes(a))) {
+      return v;
+    }
+  }
+  return null;
+}
+
+function buildCombinedSubjectColumns(sectionAverages) {
+  const cols = CANONICAL_LGS_SUBJECTS.map((c) => {
+    const matched = (sectionAverages || []).find(
+      (s) => s.key === c.key || (c.aliases || []).some((a) => String(s.key || '').toLowerCase().includes(a))
+    );
+    return {
+      key: matched?.key || c.key,
+      short: c.short,
+      name: matched?.name || c.name,
+      aliases: c.aliases,
+    };
+  });
+
+  const usedKeys = new Set(cols.map((c) => c.key));
+  (sectionAverages || []).forEach((s) => {
+    if (!usedKeys.has(s.key)) {
+      usedKeys.add(s.key);
+      cols.push({
+        key: s.key,
+        short: String(s.name || s.key).slice(0, 5).toUpperCase(),
+        name: s.name || s.key,
+        aliases: [s.key],
+      });
+    }
+  });
+  return cols;
+}
+
+function stripSessionSuffix(name) {
+  return String(name || '')
+    .replace(/\s*\((Sözel|Sayısal|Sozel|Sayisal)\)\s*$/i, '')
+    .trim();
+}
+
+function detectPairedLgsGroups(exams) {
+  const byGroup = new Map();
+  for (const ex of exams || []) {
+    const gid = ex.exam_group_id ? String(ex.exam_group_id) : '';
+    if (!gid) continue;
+    let grp = byGroup.get(gid);
+    if (!grp) {
+      grp = {
+        groupId: gid,
+        title: stripSessionSuffix(ex.name) || ex.name,
+        examDate: ex.exam_date,
+        sozel: null,
+        sayisal: null,
+      };
+      byGroup.set(gid, grp);
+    }
+    const role =
+      String(ex.session_type || '').toLowerCase() === 'sozel' || classifyExamSession(ex) === 'sozel'
+        ? 'sozel'
+        : String(ex.session_type || '').toLowerCase() === 'sayisal' || classifyExamSession(ex) === 'sayisal'
+          ? 'sayisal'
+          : '';
+    if (role === 'sozel' && !grp.sozel) grp.sozel = ex;
+    if (role === 'sayisal' && !grp.sayisal) grp.sayisal = ex;
+    if (!grp.examDate && ex.exam_date) grp.examDate = ex.exam_date;
+  }
+  return Array.from(byGroup.values()).filter((g) => g.sozel && g.sayisal);
+}
+
 async function renderSingleReportTab(container, exams) {
   let selectedExamId =
     state.selectedReportExamId && exams.some((e) => Number(e.id) === Number(state.selectedReportExamId))
@@ -89,14 +186,14 @@ async function renderSingleReportTab(container, exams) {
               ${exams
                 .map(
                   (ex) =>
-                    `<option value="${ex.id}" ${Number(ex.id) === selectedExamId ? 'selected' : ''}>${escapeHtml(ex.name)} (${escapeHtml(formatDate(ex.exam_date))})</option>`
+                    `<option value="${ex.id}" ${Number(ex.id) === selectedExamId ? 'selected' : ''}>${escapeHtml(ex.name)} • ${escapeHtml(formatDate(ex.exam_date))}</option>`
                 )
                 .join('')}
             </select>
           </div>
           <div class="btn-row">
-            <button type="button" id="rep-csv-btn" class="btn btn-soft btn-block">
-              📥 CSV Dışa Aktar
+            <button type="button" id="rep-pdf-btn" class="btn btn-primary btn-block">
+              📄 Raporu PDF İndir
             </button>
           </div>
         </div>
@@ -109,19 +206,15 @@ async function renderSingleReportTab(container, exams) {
   `;
 
   const selectEl = document.getElementById('rep-exam-select');
-  const csvBtn = document.getElementById('rep-csv-btn');
+  const pdfBtn = document.getElementById('rep-pdf-btn');
   const bodyEl = document.getElementById('rep-body');
 
-  csvBtn?.addEventListener('click', async () => {
+  pdfBtn?.addEventListener('click', async () => {
     const examId = Number(selectEl.value);
-    if (typeof api.downloadExamCsv === 'function') {
-      await runWithButtonBusy(csvBtn, 'Hazırlanıyor...', async () => {
-        await api.downloadExamCsv(examId);
-        showToast('Sınav CSV dosyası indirildi', 'success');
-      });
-    } else if (typeof api.getExamCsvUrl === 'function') {
-      window.open(api.getExamCsvUrl(examId), '_blank', 'noopener');
-    }
+    await runWithButtonBusy(pdfBtn, 'PDF Hazırlanıyor...', async () => {
+      await api.downloadExamPdf(examId);
+      showToast('Sınav PDF raporu indirildi', 'success');
+    });
   });
 
   async function loadExamReport(examId) {
@@ -130,7 +223,8 @@ async function renderSingleReportTab(container, exams) {
 
     try {
       const report = await api.getExamReport(examId);
-      renderSingleReportContent(bodyEl, report, examId);
+      const fallbackExam = exams.find((e) => Number(e.id) === Number(examId));
+      renderSingleReportContent(bodyEl, report, examId, fallbackExam);
     } catch (err) {
       bodyEl.innerHTML = `
         <section class="card">
@@ -148,7 +242,7 @@ async function renderSingleReportTab(container, exams) {
   await loadExamReport(selectedExamId);
 }
 
-function renderSingleReportContent(container, report, examId) {
+function renderSingleReportContent(container, report, examId, fallbackExam = null) {
   const sortedResults = sortRankings(extractRankings(report));
   if (sortedResults.length === 0) {
     container.innerHTML = `
@@ -185,6 +279,8 @@ function renderSingleReportContent(container, report, examId) {
   const sectionAverages = extractSectionAverages(report, sortedResults);
   const classAverages = Array.isArray(report.class_averages) ? report.class_averages : [];
   const itemAnalysis = extractItemAnalysis(report);
+  const examNameDisplay = report.exam?.name || summary.exam_name || report.exam_name || fallbackExam?.name || '';
+  const examDateDisplay = report.exam?.exam_date || summary.exam_date || report.exam_date || fallbackExam?.exam_date || '';
 
   container.innerHTML = `
     <div class="view-stack">
@@ -192,10 +288,13 @@ function renderSingleReportContent(container, report, examId) {
         <div class="card-header">
           <div>
             <h2 class="card-title">Genel LGS Sınav Özeti</h2>
-            <p class="card-subtitle">${escapeHtml(report.exam?.name || summary.exam_name || report.exam_name || '')}</p>
+            <div class="exam-title-inline" style="margin-top:4px; font-size:0.9rem; font-weight:600; color:var(--text-secondary);">
+              <span>${escapeHtml(examNameDisplay)}</span>
+              ${examDateDisplay ? `<span class="exam-date-pill">📅 ${escapeHtml(formatDate(examDateDisplay))}</span>` : ''}
+            </div>
           </div>
           <div class="badge-row">
-            <span class="badge badge-secondary">Taban 180 – Tavan 500</span>
+            <span class="badge badge-secondary">2026 MEB MSP (100–500)</span>
             ${renderScoringModeBadge(scoringMode)}
             <span class="badge badge-primary">${participantCount} Katılımcı</span>
           </div>
@@ -327,12 +426,8 @@ function renderSingleReportContent(container, report, examId) {
 }
 
 async function triggerSingleResultPdf(resultId) {
-  if (typeof api.downloadResultPdf === 'function') {
-    await api.downloadResultPdf(resultId);
-    showToast('Karne PDF indirildi', 'success');
-  } else if (typeof api.getResultPdfUrl === 'function') {
-    window.open(api.getResultPdfUrl(resultId), '_blank', 'noopener');
-  }
+  await api.downloadResultPdf(resultId);
+  showToast('Karne PDF indirildi', 'success');
 }
 
 /* ==========================================================================
@@ -364,10 +459,14 @@ function classifyExamSession(exam) {
 }
 
 async function renderCombinedReportTab(container, exams) {
+  const pairedGroups = detectPairedLgsGroups(exams);
+  const newestPair = pairedGroups[0] || null;
+
   const sozelDefault =
     (state.combinedSozelExamId && exams.some((e) => Number(e.id) === Number(state.combinedSozelExamId))
       ? Number(state.combinedSozelExamId)
       : null) ??
+    newestPair?.sozel?.id ??
     exams.find((e) => classifyExamSession(e) === 'sozel')?.id ??
     exams[0].id;
 
@@ -375,6 +474,7 @@ async function renderCombinedReportTab(container, exams) {
     (state.combinedSayisalExamId && exams.some((e) => Number(e.id) === Number(state.combinedSayisalExamId))
       ? Number(state.combinedSayisalExamId)
       : null) ??
+    newestPair?.sayisal?.id ??
     exams.find((e) => classifyExamSession(e) === 'sayisal' && Number(e.id) !== Number(sozelDefault))?.id ??
     exams.find((e) => Number(e.id) !== Number(sozelDefault))?.id ??
     exams[0].id;
@@ -394,10 +494,35 @@ async function renderCombinedReportTab(container, exams) {
         <div class="card-header">
           <div>
             <h2 class="card-title">Sözel + Sayısal Birleşik LGS Hesaplama</h2>
-            <p class="card-subtitle">İki oturumu öğrenci bazında eşleştirip 180–500 standart sapmalı tam LGS puanı hesaplayın.</p>
+            <p class="card-subtitle">İki oturumu öğrenci bazında eşleştirip 2026 MEB MSP (100–500; Boş: 200, Tam: 500) puanı hesaplayın.</p>
           </div>
-          <span class="badge badge-secondary">Taban 180 – Tavan 500</span>
+          <span class="badge badge-secondary">2026 MEB MSP (100–500)</span>
         </div>
+
+        ${
+          pairedGroups.length > 0
+            ? `<div style="margin-bottom:10px;">
+                <div style="font-size:0.78rem; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">
+                  🎯 2 Oturumlu LGS Denemeleri (Tek Tıkla Seç):
+                </div>
+                <div class="group-pill-row" id="comb-group-pills">
+                  ${pairedGroups
+                    .map((g) => {
+                      const isActive =
+                        Number(g.sozel.id) === Number(sozelDefault) &&
+                        Number(g.sayisal.id) === Number(sayisalDefault);
+                      return `
+                        <button type="button" class="group-pill ${isActive ? 'active' : ''}" data-pair-sozel="${g.sozel.id}" data-pair-sayisal="${g.sayisal.id}">
+                          <span>🎯 ${escapeHtml(g.title)}</span>
+                          <span class="exam-date-pill">📅 ${escapeHtml(formatDate(g.examDate))}</span>
+                        </button>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              </div>`
+            : ''
+        }
 
         <div class="form-grid form-grid-2">
           <div class="field">
@@ -406,7 +531,7 @@ async function renderCombinedReportTab(container, exams) {
               ${sozelOrdered
                 .map(
                   (ex) =>
-                    `<option value="${ex.id}" ${Number(ex.id) === Number(sozelDefault) ? 'selected' : ''}>${escapeHtml(ex.name)} (${escapeHtml(formatDate(ex.exam_date))})</option>`
+                    `<option value="${ex.id}" ${Number(ex.id) === Number(sozelDefault) ? 'selected' : ''}>${escapeHtml(ex.name)} • ${escapeHtml(formatDate(ex.exam_date))}</option>`
                 )
                 .join('')}
             </select>
@@ -417,7 +542,7 @@ async function renderCombinedReportTab(container, exams) {
               ${sayisalOrdered
                 .map(
                   (ex) =>
-                    `<option value="${ex.id}" ${Number(ex.id) === Number(sayisalDefault) ? 'selected' : ''}>${escapeHtml(ex.name)} (${escapeHtml(formatDate(ex.exam_date))})</option>`
+                    `<option value="${ex.id}" ${Number(ex.id) === Number(sayisalDefault) ? 'selected' : ''}>${escapeHtml(ex.name)} • ${escapeHtml(formatDate(ex.exam_date))}</option>`
                 )
                 .join('')}
             </select>
@@ -428,8 +553,8 @@ async function renderCombinedReportTab(container, exams) {
           <button type="button" id="comb-calc-btn" class="btn btn-primary">
             🔗 Birleşik LGS Raporu Hesapla
           </button>
-          <button type="button" id="comb-csv-btn" class="btn btn-soft">
-            📥 Birleşik CSV İndir
+          <button type="button" id="comb-pdf-btn" class="btn btn-soft">
+            📄 Raporu PDF İndir
           </button>
         </div>
       </section>
@@ -446,14 +571,25 @@ async function renderCombinedReportTab(container, exams) {
   const sozelSel = document.getElementById('comb-sozel-select');
   const sayisalSel = document.getElementById('comb-sayisal-select');
   const calcBtn = document.getElementById('comb-calc-btn');
-  const csvBtn = document.getElementById('comb-csv-btn');
+  const pdfBtn = document.getElementById('comb-pdf-btn');
   const bodyEl = document.getElementById('comb-body');
+
+  function syncGroupPills() {
+    const curSoz = Number(sozelSel.value);
+    const curSay = Number(sayisalSel.value);
+    container.querySelectorAll('#comb-group-pills .group-pill').forEach((pill) => {
+      const pSoz = Number(pill.dataset.pairSozel);
+      const pSay = Number(pill.dataset.pairSayisal);
+      pill.classList.toggle('active', pSoz === curSoz && pSay === curSay);
+    });
+  }
 
   async function calculateCombined() {
     const sozelId = Number(sozelSel.value);
     const sayisalId = Number(sayisalSel.value);
     state.combinedSozelExamId = sozelId;
     state.combinedSayisalExamId = sayisalId;
+    syncGroupPills();
 
     if (sozelId === sayisalId && exams.length > 1) {
       showToast('Farklı bir Sözel ve Sayısal sınav seçmeniz önerilir.', 'warning');
@@ -462,7 +598,9 @@ async function renderCombinedReportTab(container, exams) {
     bodyEl.innerHTML = `<div class="loading-state"><div class="spinner"></div><p>Birleşik LGS raporu hesaplanıyor...</p></div>`;
     try {
       const report = await api.getCombinedExamReport(sozelId, sayisalId);
-      renderCombinedReportContent(bodyEl, report, sozelId, sayisalId);
+      const sozObj = exams.find((e) => Number(e.id) === sozelId);
+      const sayObj = exams.find((e) => Number(e.id) === sayisalId);
+      renderCombinedReportContent(bodyEl, report, sozelId, sayisalId, sozObj, sayObj);
     } catch (err) {
       bodyEl.innerHTML = `
         <section class="card">
@@ -474,14 +612,25 @@ async function renderCombinedReportTab(container, exams) {
     }
   }
 
+  container.querySelectorAll('#comb-group-pills .group-pill').forEach((pill) => {
+    pill.addEventListener('click', () => {
+      sozelSel.value = String(pill.dataset.pairSozel);
+      sayisalSel.value = String(pill.dataset.pairSayisal);
+      calculateCombined();
+    });
+  });
+
+  sozelSel?.addEventListener('change', syncGroupPills);
+  sayisalSel?.addEventListener('change', syncGroupPills);
+
   calcBtn?.addEventListener('click', () => runWithButtonBusy(calcBtn, 'Hesaplanıyor...', calculateCombined));
 
-  csvBtn?.addEventListener('click', async () => {
+  pdfBtn?.addEventListener('click', async () => {
     const sozelId = Number(sozelSel.value);
     const sayisalId = Number(sayisalSel.value);
-    await runWithButtonBusy(csvBtn, 'İndiriliyor...', async () => {
-      await api.downloadCombinedCsv(sozelId, sayisalId);
-      showToast('Birleşik LGS CSV indirildi', 'success');
+    await runWithButtonBusy(pdfBtn, 'PDF Hazırlanıyor...', async () => {
+      await api.downloadCombinedPdf(sozelId, sayisalId);
+      showToast('Birleşik LGS PDF raporu indirildi', 'success');
     });
   });
 
@@ -490,7 +639,7 @@ async function renderCombinedReportTab(container, exams) {
   }
 }
 
-function renderCombinedReportContent(container, report, sozelId, sayisalId) {
+function renderCombinedReportContent(container, report, sozelId, sayisalId, sozelExamObj = null, sayisalExamObj = null) {
   const sortedResults = sortRankings(extractRankings(report));
   if (sortedResults.length === 0) {
     container.innerHTML = `
@@ -532,8 +681,12 @@ function renderCombinedReportContent(container, report, sozelId, sayisalId) {
     (sayisalNets.length ? sayisalNets.reduce((a, b) => a + Number(b), 0) / sayisalNets.length : 0);
 
   const sectionAverages = extractSectionAverages(report, sortedResults);
+  const combinedCols = buildCombinedSubjectColumns(sectionAverages);
   const classAverages = Array.isArray(report.class_averages) ? report.class_averages : [];
   const itemAnalysis = extractItemAnalysis(report);
+  const combNameDisplay = summary.exam_name || report.exam_name || 'Sözel + Sayısal Tam LGS';
+  const combDateDisplay =
+    summary.exam_date || report.exam_date || sozelExamObj?.exam_date || sayisalExamObj?.exam_date || '';
 
   container.innerHTML = `
     <div class="view-stack">
@@ -541,10 +694,13 @@ function renderCombinedReportContent(container, report, sozelId, sayisalId) {
         <div class="card-header">
           <div>
             <h2 class="card-title">Birleşik LGS Sınav Özeti</h2>
-            <p class="card-subtitle">${escapeHtml(summary.exam_name || report.exam_name || 'Sözel + Sayısal Tam LGS')}</p>
+            <div class="exam-title-inline" style="margin-top:4px; font-size:0.9rem; font-weight:600; color:var(--text-secondary);">
+              <span>${escapeHtml(combNameDisplay)}</span>
+              ${combDateDisplay ? `<span class="exam-date-pill">📅 ${escapeHtml(formatDate(combDateDisplay))}</span>` : ''}
+            </div>
           </div>
           <div class="badge-row">
-            <span class="badge badge-secondary">Taban 180 – Tavan 500</span>
+            <span class="badge badge-secondary">2026 MEB MSP (100–500)</span>
             ${renderScoringModeBadge(scoringMode)}
             <span class="badge badge-attendance-full">${fullAttendanceCount} / ${participantCount} Tam Katılım</span>
           </div>
@@ -555,7 +711,7 @@ function renderCombinedReportContent(container, report, sozelId, sayisalId) {
             <span class="kpi-value">${participantCount} <span class="kpi-sub">/ ${fullAttendanceCount}</span></span>
           </div>
           <div class="kpi-card">
-            <span class="kpi-label">Ortalama LGS (180-500)</span>
+            <span class="kpi-label">Ortalama MSP (100-500)</span>
             <span class="kpi-value kpi-accent">${Number(avgLgs).toFixed(2)}</span>
           </div>
           <div class="kpi-card">
@@ -588,10 +744,10 @@ function renderCombinedReportContent(container, report, sozelId, sayisalId) {
       <section class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Birleşik Öğrenci Sıralaması</h2>
-            <p class="card-subtitle">Sözel + Sayısal oturumları birleştirilmiş 180–500 LGS başarı sırası</p>
+            <h2 class="card-title">Birleşik Öğrenci Sıralaması (Tüm 6 Ders)</h2>
+            <p class="card-subtitle">Sözel + Sayısal tüm ders netleri, D/Y ayrıntıları ve 2026 MEB MSP (100–500) başarı sırası</p>
           </div>
-          <button type="button" id="comb-inline-csv-btn" class="btn btn-soft btn-sm">📥 Birleşik CSV İndir</button>
+          <button type="button" id="comb-inline-pdf-btn" class="btn btn-primary btn-sm">📄 Raporu PDF İndir</button>
         </div>
         <div class="table-scroll">
           <table class="data-table">
@@ -600,6 +756,7 @@ function renderCombinedReportContent(container, report, sozelId, sayisalId) {
                 <th>#</th>
                 <th>Öğrenci</th>
                 <th>Katılım</th>
+                ${combinedCols.map((c) => `<th title="${escapeHtml(c.name)}">${escapeHtml(c.short)}</th>`).join('')}
                 <th>Sözel Net</th>
                 <th>Sayısal Net</th>
                 <th>Top. Net</th>
@@ -616,12 +773,24 @@ function renderCombinedReportContent(container, report, sozelId, sayisalId) {
                   const subMeta = [stNo, r.class_name].filter((v) => v && v !== '—').join(' • ');
                   const attLabel = resolveAttendanceLabel(r);
                   const full = isFullAttendance(r);
+                  const secScores = r.section_scores || {};
                   const sozelDisp =
                     r.sozel_net !== null && r.sozel_net !== undefined ? Number(r.sozel_net).toFixed(2) : '—';
                   const sayisalDisp =
                     r.sayisal_net !== null && r.sayisal_net !== undefined ? Number(r.sayisal_net).toFixed(2) : '—';
                   const pct = Number(r.percentile_estimate ?? r.percentile ?? 0).toFixed(2);
                   const studentKey = resolveStudentKey(r);
+
+                  const subjCells = combinedCols
+                    .map((col) => {
+                      const sc = findSectionScoreEntry(secScores, col);
+                      if (!sc) return `<td><span style="color:var(--text-muted);">—</span></td>`;
+                      const netVal = Number(sc.net ?? 0).toFixed(2);
+                      const cVal = sc.correct ?? 0;
+                      const wVal = sc.wrong ?? 0;
+                      return `<td><div class="subj-cell-net">${netVal}</div><div class="subj-cell-dy">${cVal}D ${wVal}Y</div></td>`;
+                    })
+                    .join('');
 
                   return `
                     <tr>
@@ -635,6 +804,7 @@ function renderCombinedReportContent(container, report, sozelId, sayisalId) {
                           ${escapeHtml(attLabel)}
                         </span>
                       </td>
+                      ${subjCells}
                       <td>${sozelDisp}</td>
                       <td>${sayisalDisp}</td>
                       <td><strong>${Number(r.total_net || 0).toFixed(2)}</strong></td>
@@ -655,16 +825,16 @@ function renderCombinedReportContent(container, report, sozelId, sayisalId) {
         </div>
       </section>
 
-      ${renderClassAveragesCard(classAverages, sectionAverages)}
+      ${renderClassAveragesCard(classAverages, combinedCols)}
       ${renderItemAnalysisCard(itemAnalysis, 'Birleşik Madde Analizi (Soru Başarı Oranları)')}
     </div>
   `;
 
-  document.getElementById('comb-inline-csv-btn')?.addEventListener('click', async (e) => {
+  document.getElementById('comb-inline-pdf-btn')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
-    await runWithButtonBusy(btn, 'İndiriliyor...', async () => {
-      await api.downloadCombinedCsv(sozelId, sayisalId);
-      showToast('Birleşik LGS CSV indirildi', 'success');
+    await runWithButtonBusy(btn, 'PDF Hazırlanıyor...', async () => {
+      await api.downloadCombinedPdf(sozelId, sayisalId);
+      showToast('Birleşik LGS PDF raporu indirildi', 'success');
     });
   });
 
@@ -736,6 +906,8 @@ function renderSectionStatsTableCard(sectionAverages, scoringMode) {
               <th>Ort. Net (μ)</th>
               <th>Std Sapma (σ)</th>
               <th>1 Net Puanı</th>
+              <th>Güçlük (p)</th>
+              <th>KR-20 (α)</th>
               <th>Başarı %</th>
             </tr>
           </thead>
@@ -747,6 +919,24 @@ function renderSectionStatsTableCard(sectionAverages, scoringMode) {
                     ? `<span class="sd-highlight">+${Number(s.pointPerNet).toFixed(2)} p</span>`
                     : '—';
                 const pct = Math.min(100, Math.max(0, Number(s.successRate || 0)));
+                const mebP = s.meb2026Ref?.mean_difficulty;
+                const diffStr =
+                  s.avgDifficulty !== null && s.avgDifficulty !== undefined
+                    ? `${Number(s.avgDifficulty).toFixed(2)}${
+                        mebP !== undefined ? `<div class="table-subtext">MEB: ${Number(mebP).toFixed(2)}</div>` : ''
+                      }`
+                    : mebP !== undefined
+                    ? `<span style="color:var(--text-muted);">MEB: ${Number(mebP).toFixed(2)}</span>`
+                    : '—';
+                const mebAlpha = s.meb2026Ref?.reliability;
+                const krStr =
+                  s.kr20Reliability !== null && s.kr20Reliability !== undefined
+                    ? `${Number(s.kr20Reliability).toFixed(2)}${
+                        mebAlpha !== undefined ? `<div class="table-subtext">MEB: ${Number(mebAlpha).toFixed(2)}</div>` : ''
+                      }`
+                    : mebAlpha !== undefined
+                    ? `<span style="color:var(--text-muted);">MEB: ${Number(mebAlpha).toFixed(2)}</span>`
+                    : '—';
                 return `
                   <tr>
                     <td><strong>${escapeHtml(s.name)}</strong></td>
@@ -754,6 +944,8 @@ function renderSectionStatsTableCard(sectionAverages, scoringMode) {
                     <td><strong>${Number(s.meanNet ?? s.avgNet ?? 0).toFixed(2)}</strong></td>
                     <td>${Number(s.stdDev || 0).toFixed(2)}</td>
                     <td>${oneNetStr}</td>
+                    <td>${diffStr}</td>
+                    <td>${krStr}</td>
                     <td>%${pct.toFixed(1)}</td>
                   </tr>
                 `;
@@ -802,7 +994,16 @@ function renderClassAveragesCard(classAverages, sectionAverages) {
                     <td><strong>${Number(c.avg_total_net || 0).toFixed(2)}</strong></td>
                     ${sectionAverages
                       .map((s) => {
-                        const val = secNets[s.key];
+                        let val = secNets[s.key];
+                        if ((val === undefined || val === null) && Array.isArray(s.aliases)) {
+                          for (const [k, v] of Object.entries(secNets)) {
+                            const nk = String(k).toLowerCase();
+                            if (s.aliases.some((a) => nk.includes(a))) {
+                              val = v;
+                              break;
+                            }
+                          }
+                        }
                         return `<td>${val !== undefined && val !== null ? Number(val).toFixed(2) : '—'}</td>`;
                       })
                       .join('')}
@@ -911,7 +1112,7 @@ function openStudentDetailModal({ studentRow, rankIndex, sectionAverages, scorin
         sc?.z_score !== undefined && sc?.z_score !== null
           ? Number(sc.z_score)
           : std > 0
-          ? (Math.max(0, net) - mean) / std
+          ? (net - mean) / std
           : 0;
       const sp =
         sc?.sp !== undefined && sc?.sp !== null ? Number(sc.sp) : 50.0 + 10.0 * zScore;
@@ -1073,7 +1274,7 @@ function computeSampleStdFromResults(results, key) {
   const vals = results
     .map((r) => r.section_scores?.[key])
     .filter((sc) => sc && sc.net !== undefined)
-    .map((sc) => Math.max(0, Number(sc.net || 0)));
+    .map((sc) => Number(sc.net || 0));
   if (vals.length < 2) return 0;
   const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
   const variance = vals.reduce((acc, v) => acc + (v - mean) ** 2, 0) / vals.length;
@@ -1123,6 +1324,10 @@ function extractSectionAverages(report, results) {
       pointPerNet,
       successRate,
       maxQ,
+      avgDifficulty: s.avg_difficulty ?? null,
+      avgDiscrimination: s.avg_discrimination ?? null,
+      kr20Reliability: s.kr20_reliability ?? null,
+      meb2026Ref: s.meb_2026_ref ?? null,
     };
   };
 

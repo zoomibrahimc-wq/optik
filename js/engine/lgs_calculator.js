@@ -1,11 +1,11 @@
 /**
- * LGS 180 Taban – 500 Tavan Standart Sapmalı Puanlama ve Raporlama Motoru.
+ * 2026 MEB Merkezî Sınav Raporu MSP (100 Taban – 500 Tavan, Boş=200) Standart Sapmalı Puanlama Motoru.
  * backend/scoring/lgs_calculator.py ile birebir uyumludur.
  */
 
-export const BASE_LGS_SCORE = 180.0;
+export const BASE_LGS_SCORE = 100.0;
 export const MAX_LGS_SCORE = 500.0;
-export const SCORE_SPAN = 320.0;
+export const SCORE_SPAN = 400.0;
 
 export const OFFICIAL_LGS_WEIGHTS = {
   turkce: 4.0,
@@ -16,24 +16,78 @@ export const OFFICIAL_LGS_WEIGHTS = {
   ingilizce: 1.0,
 };
 
+// 2026 MEB Merkezî Sınav Raporu Tablo 8 (994.358 katılımcı) psikometrik verileri
+export const MEB_2026_TABLE8 = {
+  turkce: {
+    question_count: 20,
+    mean_difficulty: 0.47,
+    mean_discrimination: 0.48,
+    reliability: 0.82,
+    mean_hp: 7.28,
+    std_hp: 5.32,
+  },
+  inkilap: {
+    question_count: 10,
+    mean_difficulty: 0.53,
+    mean_discrimination: 0.60,
+    reliability: 0.81,
+    mean_hp: 4.36,
+    std_hp: 3.40,
+  },
+  din: {
+    question_count: 10,
+    mean_difficulty: 0.63,
+    mean_discrimination: 0.53,
+    reliability: 0.72,
+    mean_hp: 5.56,
+    std_hp: 2.88,
+  },
+  ingilizce: {
+    question_count: 10,
+    mean_difficulty: 0.44,
+    mean_discrimination: 0.69,
+    reliability: 0.88,
+    mean_hp: 3.28,
+    std_hp: 3.85,
+  },
+  matematik: {
+    question_count: 20,
+    mean_difficulty: 0.28,
+    mean_discrimination: 0.52,
+    reliability: 0.86,
+    mean_hp: 2.72,
+    std_hp: 5.26,
+  },
+  fen: {
+    question_count: 20,
+    mean_difficulty: 0.45,
+    mean_discrimination: 0.54,
+    reliability: 0.87,
+    mean_hp: 6.80,
+    std_hp: 5.98,
+  },
+};
+
 export const MEB_REF_STATS = {
-  turkce: { mean: 11.5, std: 4.8 },
-  matematik: { mean: 6.5, std: 4.5 },
-  fen: { mean: 10.5, std: 5.0 },
-  inkilap: { mean: 6.8, std: 2.7 },
-  din: { mean: 7.5, std: 2.3 },
-  ingilizce: { mean: 5.2, std: 3.1 },
+  turkce: { mean: 7.28, std: 5.32 },
+  inkilap: { mean: 4.36, std: 3.40 },
+  din: { mean: 5.56, std: 2.88 },
+  ingilizce: { mean: 3.28, std: 3.85 },
+  matematik: { mean: 2.72, std: 5.26 },
+  fen: { mean: 6.80, std: 5.98 },
 };
 
 export const PERCENTILE_ANCHORS = [
-  [180.0, 99.99],
-  [240.0, 72.0],
-  [300.0, 40.0],
-  [350.0, 20.0],
-  [400.0, 9.0],
-  [440.0, 3.5],
-  [475.0, 0.8],
-  [500.0, 0.01],
+  [100.0, 99.99],
+  [200.0, 92.0],
+  [250.0, 72.0],
+  [292.0, 50.0],
+  [340.0, 26.0],
+  [385.0, 12.0],
+  [425.0, 5.0],
+  [460.0, 1.5],
+  [485.0, 0.35],
+  [500.0, 0.05],
 ];
 
 function roundTo(val, decimals = 2) {
@@ -86,8 +140,8 @@ function getDefaultRefStat(secKey, qCount) {
   }
   const qc = Math.max(1, Number(qCount) || 10);
   return {
-    mean: roundTo(0.5 * qc, 2),
-    std: roundTo(Math.max(1.0, 0.22 * qc), 2),
+    mean: roundTo(0.44 * qc, 2),
+    std: roundTo(Math.max(1.0, 0.24 * qc), 2),
   };
 }
 
@@ -362,7 +416,12 @@ export function calculateLgsScore(sectionScores, sectionsSchema, groupStats = nu
     if (qCount <= 0 || coeff <= 0) continue;
 
     validSections += 1;
-    const netVal = Math.min(qCount, Math.max(0.0, Number(s?.net ?? 0.0)));
+    const hpMin = -qCount / 3.0;
+    const hpMax = qCount;
+    const hasExactDw =
+      s && typeof s === 'object' && s.correct !== undefined && s.correct !== null && s.wrong !== undefined && s.wrong !== null;
+    const rawNet = hasExactDw ? Number(s.correct) - Number(s.wrong) / 3.0 : Number(s?.net ?? 0.0);
+    const netVal = Math.min(hpMax, Math.max(hpMin, rawNet));
     weightedNet += netVal * coeff;
 
     const st = statsSections[key];
@@ -375,8 +434,8 @@ export function calculateLgsScore(sectionScores, sectionsSchema, groupStats = nu
 
     const zI = (netVal - meanI) / stdI;
     const spI = 50.0 + 10.0 * zI;
-    const spMinI = 50.0 + 10.0 * ((0.0 - meanI) / stdI);
-    const spMaxI = 50.0 + 10.0 * ((qCount - meanI) / stdI);
+    const spMinI = 50.0 + 10.0 * ((hpMin - meanI) / stdI);
+    const spMaxI = 50.0 + 10.0 * ((hpMax - meanI) / stdI);
     const aspI = coeff * spI;
 
     tasp += aspI;
@@ -422,7 +481,7 @@ export function calculateLgsScore(sectionScores, sectionsSchema, groupStats = nu
     s.sp = roundTo(calc.spI, 2);
     s.asp = roundTo(calc.aspI, 2);
     s.weighted_contribution = roundTo(Math.max(0.0, Math.min(SCORE_SPAN, contrib)), 2);
-    s.point_per_net = roundTo(Math.max(0.0, ppn), 2);
+    s.point_per_net = roundTo(Math.max(0.0, ppn), 3);
   }
 
   return {
@@ -542,7 +601,111 @@ function buildItemAnalysis(sections, rankings, answerKeyResolver) {
   return itemAnalysis;
 }
 
-function buildClassAndSectionAggregates(sections, rankings, secAgg, groupStats, dummySampleScores) {
+function computeSectionPsychometrics(sections, rowsWithAnswers, answerKeyResolver) {
+  const out = {};
+  const rows = Array.isArray(rowsWithAnswers) ? rowsWithAnswers : [];
+  const n = rows.length;
+
+  for (const sec of sections) {
+    const k = String(sec.key);
+    const qNums = getQuestionNumbers(sec);
+    const qCnt = qNums.length;
+    const mebRef = MEB_2026_TABLE8[k] ? { ...MEB_2026_TABLE8[k] } : null;
+
+    if (n === 0 || qCnt === 0) {
+      out[k] = {
+        avg_difficulty: null,
+        avg_discrimination: null,
+        kr20_reliability: null,
+        meb_2026_ref: mebRef,
+      };
+      continue;
+    }
+
+    const binaryMatrix = [];
+    const totCorrects = [];
+    for (const r of rows) {
+      const booklet = r.booklet || 'A';
+      const defaultSecKey = answerKeyResolver('A', k) || {};
+      const stuSecKey = answerKeyResolver(booklet, k) || {};
+      const secAns = (r._answers && r._answers[k]) || {};
+      const vec = [];
+      let sTot = 0;
+      for (const qNum of qNums) {
+        const qStr = String(qNum);
+        const qCorrectRaw = stuSecKey[qStr] ?? stuSecKey[qNum] ?? defaultSecKey[qStr] ?? defaultSecKey[qNum] ?? '';
+        const qCorrect = String(qCorrectRaw ?? '').trim().toUpperCase();
+        const rawAns = secAns[qStr] ?? secAns[qNum] ?? '';
+        const ans = rawAns !== null && rawAns !== undefined ? String(rawAns).trim().toUpperCase() : '';
+        let isRight = 0;
+        if (ans !== '' && ans !== 'EMPTY' && ans !== 'BOS' && ans !== '-' && ans !== 'MULTI' && ans.length <= 1) {
+          if (qCorrect === 'IPTAL' || qCorrect === '*' || (qCorrect !== '' && ans === qCorrect)) {
+            isRight = 1;
+          }
+        }
+        vec.push(isRight);
+        sTot += isRight;
+      }
+      binaryMatrix.push(vec);
+      totCorrects.push(sTot);
+    }
+
+    const pVals = [];
+    for (let j = 0; j < qCnt; j += 1) {
+      let cSum = 0;
+      for (let u = 0; u < n; u += 1) cSum += binaryMatrix[u][j];
+      pVals.push(cSum / n);
+    }
+    const avgDiff = roundTo(pVals.reduce((a, b) => a + b, 0) / qCnt, 2);
+
+    let kr20 = null;
+    if (n >= 2 && qCnt >= 2) {
+      const meanT = totCorrects.reduce((a, b) => a + b, 0) / n;
+      const varT = totCorrects.reduce((acc, s) => acc + (s - meanT) ** 2, 0) / n;
+      if (varT > 1e-9) {
+        const sumPq = pVals.reduce((acc, p) => acc + p * (1.0 - p), 0);
+        const alpha = (qCnt / (qCnt - 1.0)) * (1.0 - sumPq / varT);
+        kr20 = roundTo(Math.max(-1.0, Math.min(1.0, alpha)), 2);
+      }
+    }
+
+    let avgDisc = null;
+    if (n >= 4) {
+      const kGrp = Math.max(1, Math.round(0.27 * n));
+      const order = Array.from({ length: n }, (_, idx) => idx).sort(
+        (a, b) => totCorrects[b] - totCorrects[a]
+      );
+      const topIdx = order.slice(0, kGrp);
+      const botIdx = order.slice(n - kGrp);
+      let discSum = 0;
+      for (let j = 0; j < qCnt; j += 1) {
+        let uCnt = 0;
+        let lCnt = 0;
+        for (const u of topIdx) uCnt += binaryMatrix[u][j];
+        for (const u of botIdx) lCnt += binaryMatrix[u][j];
+        discSum += (uCnt - lCnt) / kGrp;
+      }
+      avgDisc = roundTo(discSum / qCnt, 2);
+    }
+
+    out[k] = {
+      avg_difficulty: avgDiff,
+      avg_discrimination: avgDisc,
+      kr20_reliability: kr20,
+      meb_2026_ref: mebRef,
+    };
+  }
+  return out;
+}
+
+function buildClassAndSectionAggregates(
+  sections,
+  rankings,
+  secAgg,
+  groupStats,
+  dummySampleScores,
+  psychometrics = {}
+) {
   const classBuckets = new Map();
   for (const r of rankings) {
     const cls = r.class_name || 'Sınıfsız';
@@ -593,6 +756,14 @@ function buildClassAndSectionAggregates(sections, rankings, secAgg, groupStats, 
     const successRate = cnt > 0 ? roundTo((Math.max(0.0, avgN) / qCnt) * 100.0, 1) : 0.0;
     const ppn = Number(dummySampleScores?.[k]?.point_per_net ?? 0.0);
 
+    const psy = psychometrics[k] || {};
+    const avgDiff = psy.avg_difficulty !== undefined && psy.avg_difficulty !== null
+      ? psy.avg_difficulty
+      : cnt > 0
+      ? roundTo(avgC / qCnt, 2)
+      : null;
+    const mebRef = psy.meb_2026_ref || (MEB_2026_TABLE8[k] ? { ...MEB_2026_TABLE8[k] } : null);
+
     sectionAverages.push({
       key: k,
       name: agg.name,
@@ -607,9 +778,13 @@ function buildClassAndSectionAggregates(sections, rankings, secAgg, groupStats, 
       std: roundTo(st.std ?? 0.0, 2),
       min_net: roundTo(st.min_net ?? 0.0, 2),
       max_net: roundTo(st.max_net ?? 0.0, 2),
-      point_per_net: roundTo(ppn, 2),
+      point_per_net: roundTo(ppn, 3),
       stats_source: st.source || 'reference_sd',
       success_rate: successRate,
+      avg_difficulty: avgDiff,
+      avg_discrimination: psy.avg_discrimination ?? null,
+      kr20_reliability: psy.kr20_reliability ?? null,
+      meb_2026_ref: mebRef,
     });
   }
 
@@ -741,6 +916,8 @@ export function buildExamReport(exam, results, studentsMap = {}) {
           exam_id: exam?.id,
           exam_name: exam?.name,
           exam_date: exam?.exam_date,
+          exam_group_id: exam?.exam_group_id ?? null,
+          session_type: exam?.session_type || 'single',
           participant_count: participantCount,
           scoring_mode: groupStats.scoring_mode,
           base_score: BASE_LGS_SCORE,
@@ -766,6 +943,8 @@ export function buildExamReport(exam, results, studentsMap = {}) {
           exam_id: exam?.id,
           exam_name: exam?.name,
           exam_date: exam?.exam_date,
+          exam_group_id: exam?.exam_group_id ?? null,
+          session_type: exam?.session_type || 'single',
           participant_count: 0,
           scoring_mode: groupStats.scoring_mode,
           base_score: BASE_LGS_SCORE,
@@ -779,12 +958,18 @@ export function buildExamReport(exam, results, studentsMap = {}) {
           avg_total_empty: 0.0,
         };
 
+  const psychometrics = computeSectionPsychometrics(sections, rankings, (booklet, secKey) => {
+    const resolved = resolveAnswerKeyForBooklet(answerKey, booklet);
+    return (resolved && resolved[secKey]) || {};
+  });
+
   const { classAverages, sectionAverages } = buildClassAndSectionAggregates(
     sections,
     rankings,
     secAgg,
     groupStats,
-    refSectionScores
+    refSectionScores,
+    psychometrics
   );
 
   const itemAnalysis = buildItemAnalysis(sections, rankings, (booklet, secKey) => {
@@ -1163,12 +1348,30 @@ export function buildCombinedLgsReport(
           avg_total_empty: 0.0,
         };
 
+  const combinedPsychometrics = {};
+  for (const sec of combinedSections) {
+    const k = String(sec.key);
+    const isSoz = sozelKeySet.has(k);
+    const targetRankings = rankings.filter((r) =>
+      isSoz ? r.sozel_result_id !== null : r.sayisal_result_id !== null
+    );
+    const ak = isSoz ? sozelKey : sayisalKey;
+    const partPsych = computeSectionPsychometrics([sec], targetRankings, (bookletStr, secKey) => {
+      const bParts = String(bookletStr || 'A').split('/');
+      const b = isSoz ? bParts[0] || 'A' : bParts[1] || bParts[0] || 'A';
+      const resolved = resolveAnswerKeyForBooklet(ak, b);
+      return (resolved && resolved[secKey]) || {};
+    });
+    Object.assign(combinedPsychometrics, partPsych);
+  }
+
   const { classAverages, sectionAverages } = buildClassAndSectionAggregates(
     combinedSections,
     rankings,
     secAgg,
     groupStats,
-    refSectionScores
+    refSectionScores,
+    combinedPsychometrics
   );
 
   // Madde analizinde sadece ilgili oturuma katılan öğrencileri değerlendir
@@ -1220,6 +1423,8 @@ export function buildStudentHistory(student, results, examsMap = {}) {
       exam_id: eid,
       exam_name: exam.name || `Sınav #${eid}`,
       exam_date: examDate,
+      exam_group_id: exam.exam_group_id ?? res.exam_group_id ?? null,
+      session_type: exam.session_type || res.session_type || 'single',
       booklet: res.booklet || 'A',
       total_correct: parseInt(res.total_correct || 0, 10),
       total_wrong: parseInt(res.total_wrong || 0, 10),
@@ -1267,6 +1472,8 @@ export function buildStudentHistory(student, results, examsMap = {}) {
     exam_id: it.exam_id,
     exam_name: it.exam_name,
     exam_date: it.exam_date,
+    exam_group_id: it.exam_group_id,
+    session_type: it.session_type,
     lgs_score: it.lgs_score,
     total_net: it.total_net,
     percentile_estimate: it.percentile_estimate,

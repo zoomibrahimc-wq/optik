@@ -1,5 +1,14 @@
 import { api } from '../api.js';
-import { escapeHtml, navigateTo, openModal, registerCleanup, showToast, state } from '../app.js';
+import { escapeHtml, formatDate, navigateTo, openModal, registerCleanup, showToast, state } from '../app.js';
+
+function detectScannerSessionRole(ex) {
+  const st = String(ex?.session_type || '').toLowerCase();
+  if (st === 'sozel' || st === 'sayisal') return st;
+  const hay = `${ex?.template_type || ''} ${ex?.name || ''}`.toLocaleLowerCase('tr-TR');
+  if (hay.includes('sözel') || hay.includes('sozel')) return 'sozel';
+  if (hay.includes('sayısal') || hay.includes('sayisal')) return 'sayisal';
+  return 'single';
+}
 
 export async function renderScanner(container) {
   const [examsRes, studentsRes] = await Promise.allSettled([
@@ -74,7 +83,7 @@ export async function renderScanner(container) {
               ${exams
                 .map(
                   (ex) =>
-                    `<option value="${ex.id}" ${Number(ex.id) === selectedExamId ? 'selected' : ''}>${escapeHtml(ex.name)} (${
+                    `<option value="${ex.id}" ${Number(ex.id) === selectedExamId ? 'selected' : ''}>${escapeHtml(ex.name)} • ${escapeHtml(formatDate(ex.exam_date))} (${
                       ex.template_mode === 'generic_calibrated' ? 'Hazır Form' : 'LGS/Özel'
                     })</option>`
                 )
@@ -94,6 +103,8 @@ export async function renderScanner(container) {
             </div>
           </div>
         </div>
+
+        <div id="sc-session-toggle-wrap"></div>
       </section>
 
       <!-- Kamera & Dosya Okuma Alanı -->
@@ -126,7 +137,7 @@ export async function renderScanner(container) {
             </div>
             <div class="camera-hud-top">
               <span id="sc-hud-status" class="hud-pill">Kamera kapalı</span>
-              <span class="hud-pill">${escapeHtml(currentExam.name).slice(0, 22)}</span>
+              <span id="sc-hud-exam-name" class="hud-pill">${escapeHtml(currentExam.name).slice(0, 22)} • ${escapeHtml(formatDate(currentExam.exam_date))}</span>
             </div>
             <div class="camera-hud-bottom">
               <span class="hud-pill">4 köşeyi çerçeveye sığdırın</span>
@@ -668,22 +679,25 @@ export async function renderScanner(container) {
         <button type="button" id="sc-next-sheet" class="btn btn-primary btn-block">📷 Sonraki Kağıda Geç</button>
         ${
           committedResult.id
-            ? `<button type="button" id="sc-dl-result-pdf" class="btn btn-outline btn-block">📄 Öğrenci Karne PDF İndir</button>`
+            ? `<button type="button" id="sc-download-karne-pdf" class="btn btn-outline btn-block">📄 Öğrenci Karne PDF İndir</button>`
             : ''
         }
       </div>
     `;
 
-    commitPanel.querySelector('#sc-dl-result-pdf')?.addEventListener('click', async (e) => {
-      const btn = e.currentTarget;
+    commitPanel.querySelector('#sc-download-karne-pdf')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
       btn.disabled = true;
+      const prev = btn.textContent;
+      btn.textContent = 'PDF Hazırlanıyor...';
       try {
         await api.downloadResultPdf(committedResult.id);
         showToast('Karne PDF indirildi', 'success');
       } catch (err) {
-        showToast(err.message || 'Karne PDF oluşturulamadı', 'error');
+        showToast(err.message || 'Karne PDF indirilemedi', 'error');
       } finally {
         btn.disabled = false;
+        btn.textContent = prev;
       }
     });
 
@@ -709,14 +723,84 @@ export async function renderScanner(container) {
     return ['A', 'B', 'C', 'D'];
   }
 
-  // Olay dinleyicileri
-  document.getElementById('sc-exam-select')?.addEventListener('change', (e) => {
-    selectedExamId = Number(e.target.value);
+  function switchActiveExam(nextExamId, resetResults = false) {
+    selectedExamId = Number(nextExamId);
     state.selectedExamId = selectedExamId;
     currentExam = exams.find((ex) => Number(ex.id) === selectedExamId) || exams[0];
+    const selEl = document.getElementById('sc-exam-select');
+    if (selEl && Number(selEl.value) !== selectedExamId) {
+      selEl.value = String(selectedExamId);
+    }
+    const hudExamEl = document.getElementById('sc-hud-exam-name');
+    if (hudExamEl) {
+      hudExamEl.textContent = `${String(currentExam.name || '').slice(0, 22)} • ${formatDate(currentExam.exam_date)}`;
+    }
     const autoMode = currentExam.template_mode === 'generic_calibrated' ? 'generic_calibrated' : 'live_template';
     setScanMode(autoMode);
-    if (lastScanResult) renderScanResultPanel();
+    renderSessionToggleBar();
+    if (resetResults) {
+      lastScanResult = null;
+      committedResult = null;
+      resultPanel.classList.add('hidden');
+      commitPanel.classList.add('hidden');
+    } else if (lastScanResult) {
+      renderScanResultPanel();
+    }
+  }
+
+  function renderSessionToggleBar() {
+    const wrap = document.getElementById('sc-session-toggle-wrap');
+    if (!wrap) return;
+    const gid = currentExam?.exam_group_id ? String(currentExam.exam_group_id) : '';
+    if (!gid) {
+      wrap.innerHTML = '';
+      return;
+    }
+    const siblings = exams.filter((ex) => String(ex.exam_group_id || '') === gid);
+    const soz = siblings.find((ex) => detectScannerSessionRole(ex) === 'sozel');
+    const say = siblings.find((ex) => detectScannerSessionRole(ex) === 'sayisal');
+    if (!soz || !say) {
+      wrap.innerHTML = '';
+      return;
+    }
+    const isSoz = Number(currentExam.id) === Number(soz.id);
+    const isSay = Number(currentExam.id) === Number(say.id);
+
+    wrap.innerHTML = `
+      <div class="session-toggle-bar">
+        <span class="session-toggle-label">2 Oturumlu LGS Oturum Geçişi:</span>
+        <div class="segmented-tabs" style="padding:3px;">
+          <button type="button" class="seg-btn ${isSoz ? 'active' : ''}" data-session-exam="${soz.id}">
+            📘 Sözel Oturumu Oku
+          </button>
+          <button type="button" class="seg-btn ${isSay ? 'active' : ''}" data-session-exam="${say.id}">
+            📐 Sayısal Oturumu Oku
+          </button>
+        </div>
+      </div>
+    `;
+
+    wrap.querySelectorAll('[data-session-exam]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetId = Number(btn.dataset.sessionExam);
+        if (targetId === selectedExamId) return;
+        switchActiveExam(targetId, true);
+        showToast(
+          targetId === Number(soz.id)
+            ? 'Sözel oturumu seçildi — kağıtları okuyabilirsiniz'
+            : 'Sayısal oturumu seçildi — kağıtları okuyabilirsiniz',
+          'info',
+          2200
+        );
+      });
+    });
+  }
+
+  renderSessionToggleBar();
+
+  // Olay dinleyicileri
+  document.getElementById('sc-exam-select')?.addEventListener('change', (e) => {
+    switchActiveExam(Number(e.target.value), false);
   });
 
   function setScanMode(mode) {

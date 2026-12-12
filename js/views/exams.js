@@ -1,6 +1,62 @@
 import { api } from '../api.js';
 import { escapeHtml, formatDate, navigateTo, openModal, showToast, state } from '../app.js';
 
+function stripSessionSuffix(name) {
+  return String(name || '')
+    .replace(/\s*\((Sözel|Sayısal|Sozel|Sayisal)\)\s*$/i, '')
+    .trim();
+}
+
+function detectSessionRole(ex) {
+  const st = String(ex.session_type || '').toLowerCase();
+  if (st === 'sozel' || st === 'sayisal') return st;
+  const hay = `${ex.template_type || ''} ${ex.name || ''}`.toLocaleLowerCase('tr-TR');
+  if (hay.includes('sözel') || hay.includes('sozel')) return 'sozel';
+  if (hay.includes('sayısal') || hay.includes('sayisal')) return 'sayisal';
+  return 'single';
+}
+
+function groupExamsForList(exams) {
+  const entries = [];
+  const groupMap = new Map();
+
+  for (const ex of exams) {
+    const gid = ex.exam_group_id ? String(ex.exam_group_id) : '';
+    if (!gid) {
+      entries.push({ kind: 'single', exam: ex });
+      continue;
+    }
+
+    let grp = groupMap.get(gid);
+    if (!grp) {
+      grp = {
+        kind: 'group',
+        groupId: gid,
+        title: stripSessionSuffix(ex.name) || ex.name,
+        examDate: ex.exam_date,
+        schoolName: ex.school_name || '',
+        sozelExam: null,
+        sayisalExam: null,
+        items: [],
+      };
+      groupMap.set(gid, grp);
+      entries.push(grp);
+    }
+
+    grp.items.push(ex);
+    const role = detectSessionRole(ex);
+    if (role === 'sozel' && !grp.sozelExam) {
+      grp.sozelExam = ex;
+    } else if (role === 'sayisal' && !grp.sayisalExam) {
+      grp.sayisalExam = ex;
+    }
+    if (!grp.examDate && ex.exam_date) grp.examDate = ex.exam_date;
+    if (!grp.schoolName && ex.school_name) grp.schoolName = ex.school_name;
+  }
+
+  return entries;
+}
+
 export async function renderExams(container) {
   const [examsRes, templatesRes, schoolsRes] = await Promise.allSettled([
     api.getExams(),
@@ -17,6 +73,12 @@ export async function renderExams(container) {
   state.schools = schools;
 
   const today = new Date().toISOString().slice(0, 10);
+  const createMode = state.examCreateMode === 'single' ? 'single' : 'pair';
+  state.examCreateMode = createMode;
+
+  const defaultSozelTpl = templates.find((t) => t.template_type === 'lgs_sozel');
+  const defaultSayisalTpl = templates.find((t) => t.template_type === 'lgs_sayisal');
+  const groupedEntries = groupExamsForList(exams);
 
   container.innerHTML = `
     <div class="view-stack">
@@ -33,34 +95,49 @@ export async function renderExams(container) {
         <div class="card-header">
           <div>
             <h2 class="card-title">Yeni Sınav Oluştur</h2>
-            <p class="card-subtitle">Şablon seçtiğinizde dersler ve soru sayıları otomatik yüklenir</p>
+            <p class="card-subtitle">Tek adımda 2 oturumlu LGS denemesi veya tekli sınav açın</p>
           </div>
         </div>
+
+        <div class="segmented-tabs" style="margin-bottom:14px;" role="tablist">
+          <button type="button" class="seg-btn ${createMode === 'pair' ? 'active' : ''}" data-ex-mode="pair">
+            🎯 2 Oturumlu LGS Denemesi (Önerilen)
+          </button>
+          <button type="button" class="seg-btn ${createMode === 'single' ? 'active' : ''}" data-ex-mode="single">
+            📄 Tekli Sınav
+          </button>
+        </div>
+
         ${
-          templates.length === 0
-            ? `<div class="empty-state">
-                <p>Sınav oluşturmak için önce bir optik form şablonu oluşturmalısınız.</p>
-                <button type="button" class="btn btn-primary btn-sm" id="ex-goto-tpl">Optik Form Oluştur</button>
-              </div>`
-            : `<form id="exam-create-form" class="form-grid">
-                <div class="form-grid form-grid-2">
+          createMode === 'pair'
+            ? `<form id="exam-pair-form" class="form-grid">
+                <div class="form-grid form-grid-3">
                   <div class="field">
-                    <label for="ex-name">Sınav Adı *</label>
-                    <input id="ex-name" class="input" type="text" required placeholder="Örn: 1. LGS Genel Deneme" />
+                    <label for="ex-pair-name">Deneme / Sınav Adı *</label>
+                    <input id="ex-pair-name" class="input" type="text" required placeholder="Örn: Ankara 8. Sınıf Deneme 1" />
                   </div>
                   <div class="field">
-                    <label for="ex-date">Sınav Tarihi</label>
-                    <input id="ex-date" class="input" type="date" value="${today}" />
+                    <label for="ex-pair-date">Sınav Tarihi</label>
+                    <input id="ex-pair-date" class="input" type="date" value="${today}" />
+                  </div>
+                  <div class="field">
+                    <label for="ex-pair-school">Okul (İsteğe Bağlı)</label>
+                    <select id="ex-pair-school" class="select">
+                      <option value="">Tüm Okullar / Genel</option>
+                      ${schools.map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}
+                    </select>
                   </div>
                 </div>
+
                 <div class="form-grid form-grid-2">
                   <div class="field">
-                    <label for="ex-template">Optik Form Şablonu *</label>
-                    <select id="ex-template" class="select" required>
+                    <label for="ex-sozel-tpl">📘 Sözel Şablonu</label>
+                    <select id="ex-sozel-tpl" class="select">
+                      <option value="">✨ Otomatik Standart LGS Sözel (50 Soru)</option>
                       ${templates
                         .map(
                           (t) =>
-                            `<option value="${t.id}">${escapeHtml(t.name)} (${
+                            `<option value="${t.id}" ${defaultSozelTpl && Number(defaultSozelTpl.id) === Number(t.id) ? 'selected' : ''}>${escapeHtml(t.name)} (${
                               t.mode === 'generic_calibrated' ? 'Hazır Kalibre' : 'Üretilen PDF'
                             })</option>`
                         )
@@ -68,40 +145,147 @@ export async function renderExams(container) {
                     </select>
                   </div>
                   <div class="field">
-                    <label for="ex-school">Okul (İsteğe Bağlı)</label>
-                    <select id="ex-school" class="select">
-                      <option value="">Tüm Okullar / Genel</option>
-                      ${schools.map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}
+                    <label for="ex-sayisal-tpl">📐 Sayısal Şablonu</label>
+                    <select id="ex-sayisal-tpl" class="select">
+                      <option value="">✨ Otomatik Standart LGS Sayısal (40 Soru)</option>
+                      ${templates
+                        .map(
+                          (t) =>
+                            `<option value="${t.id}" ${defaultSayisalTpl && Number(defaultSayisalTpl.id) === Number(t.id) ? 'selected' : ''}>${escapeHtml(t.name)} (${
+                              t.mode === 'generic_calibrated' ? 'Hazır Kalibre' : 'Üretilen PDF'
+                            })</option>`
+                        )
+                        .join('')}
                     </select>
                   </div>
                 </div>
 
-                <div id="ex-tpl-preview" class="badge badge-primary" style="white-space:normal; padding:8px 12px; border-radius:10px;"></div>
+                <div class="badge badge-primary" style="white-space:normal; padding:8px 12px; border-radius:10px;">
+                  Sözel (50 soru) + Sayısal (40 soru) tek deneme altında açılır; hemen ardından tek PDF/görselle 90 sorunun cevap anahtarını yükleyebilirsiniz.
+                </div>
 
-                <button type="submit" class="btn btn-primary btn-block">Sınavı Oluştur ve Cevap Anahtarına Geç</button>
+                <button type="submit" id="ex-pair-submit" class="btn btn-primary btn-block">
+                  🎯 2 Oturumlu LGS Denemesini Oluştur &amp; Anahtar Yükle
+                </button>
               </form>`
+            : templates.length === 0
+              ? `<div class="empty-state">
+                  <p>Tekli sınav oluşturmak için önce bir optik form şablonu oluşturmalısınız (veya 2 Oturumlu LGS Denemesi sekmesini kullanabilirsiniz).</p>
+                  <button type="button" class="btn btn-primary btn-sm" id="ex-goto-tpl">Optik Form Oluştur</button>
+                </div>`
+              : `<form id="exam-create-form" class="form-grid">
+                  <div class="form-grid form-grid-2">
+                    <div class="field">
+                      <label for="ex-name">Sınav Adı *</label>
+                      <input id="ex-name" class="input" type="text" required placeholder="Örn: 1. LGS Genel Deneme" />
+                    </div>
+                    <div class="field">
+                      <label for="ex-date">Sınav Tarihi</label>
+                      <input id="ex-date" class="input" type="date" value="${today}" />
+                    </div>
+                  </div>
+                  <div class="form-grid form-grid-2">
+                    <div class="field">
+                      <label for="ex-template">Optik Form Şablonu *</label>
+                      <select id="ex-template" class="select" required>
+                        ${templates
+                          .map(
+                            (t) =>
+                              `<option value="${t.id}">${escapeHtml(t.name)} (${
+                                t.mode === 'generic_calibrated' ? 'Hazır Kalibre' : 'Üretilen PDF'
+                              })</option>`
+                          )
+                          .join('')}
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="ex-school">Okul (İsteğe Bağlı)</label>
+                      <select id="ex-school" class="select">
+                        <option value="">Tüm Okullar / Genel</option>
+                        ${schools.map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div id="ex-tpl-preview" class="badge badge-primary" style="white-space:normal; padding:8px 12px; border-radius:10px;"></div>
+
+                  <button type="submit" class="btn btn-primary btn-block">Sınavı Oluştur ve Cevap Anahtarına Geç</button>
+                </form>`
         }
       </section>
 
       <section class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Sınavlar (${exams.length})</h2>
+            <h2 class="card-title">Sınavlar (${groupedEntries.length})</h2>
             <p class="card-subtitle">Cevap anahtarını düzenleyin veya doğrudan optik okumaya geçin</p>
           </div>
         </div>
         ${
-          exams.length === 0
+          groupedEntries.length === 0
             ? `<div class="empty-state"><p>Henüz kayıtlı sınav yok.</p></div>`
             : `<div class="list-stack">
-                ${exams
-                  .map((ex) => {
+                ${groupedEntries
+                  .map((entry) => {
+                    if (entry.kind === 'group' && (entry.sozelExam || entry.sayisalExam)) {
+                      const soz = entry.sozelExam;
+                      const say = entry.sayisalExam;
+                      const sozHasKey = soz ? hasAnyAnswerKey(soz.answer_key_json) : false;
+                      const sayHasKey = say ? hasAnyAnswerKey(say.answer_key_json) : false;
+                      const sozCnt = Number(soz?.result_count ?? soz?.scan_count ?? 0);
+                      const sayCnt = Number(say?.result_count ?? say?.scan_count ?? 0);
+                      return `
+                        <div class="exam-group-card is-paired">
+                          <div class="exam-group-head">
+                            <div class="list-item-main">
+                              <div class="exam-title-inline">
+                                <span>${escapeHtml(entry.title)}</span>
+                                <span class="exam-date-pill">📅 ${escapeHtml(formatDate(entry.examDate))}</span>
+                                <span class="badge badge-primary">🎯 2 Oturumlu LGS</span>
+                              </div>
+                              <div class="list-item-meta" style="margin-top:5px;">
+                                <span class="badge ${sozHasKey ? 'badge-success' : 'badge-warning'}">Sözel Anahtar ${sozHasKey ? 'Hazır' : 'Boş'}</span>
+                                <span class="badge ${sayHasKey ? 'badge-success' : 'badge-warning'}">Sayısal Anahtar ${sayHasKey ? 'Hazır' : 'Boş'}</span>
+                                <span>• Okuma: Sözel ${sozCnt} | Sayısal ${sayCnt}</span>
+                                ${entry.schoolName ? `<span>• ${escapeHtml(entry.schoolName)}</span>` : ''}
+                              </div>
+                            </div>
+                          </div>
+                          <div class="btn-row">
+                            <button type="button" class="btn btn-soft btn-sm" data-group-ak="${escapeHtml(entry.groupId)}">🔑 Toplu Anahtar</button>
+                            ${
+                              soz
+                                ? `<button type="button" class="btn btn-outline btn-sm" data-ak-exam="${soz.id}">📘 Sözel Anahtar</button>
+                                   <button type="button" class="btn btn-primary btn-sm" data-scan-exam="${soz.id}">📘 Sözel Oku</button>`
+                                : ''
+                            }
+                            ${
+                              say
+                                ? `<button type="button" class="btn btn-outline btn-sm" data-ak-exam="${say.id}">📐 Sayısal Anahtar</button>
+                                   <button type="button" class="btn btn-secondary btn-sm" data-scan-exam="${say.id}">📐 Sayısal Oku</button>`
+                                : ''
+                            }
+                            ${
+                              soz && say
+                                ? `<button type="button" class="btn btn-outline btn-sm" data-combined-sozel="${soz.id}" data-combined-sayisal="${say.id}">📊 Birleşik Rapor</button>`
+                                : `<button type="button" class="btn btn-outline btn-sm" data-rep-exam="${(soz || say).id}">📊 Rapor</button>`
+                            }
+                            <button type="button" class="btn btn-danger-soft btn-sm" data-del-group="${escapeHtml(entry.groupId)}">Sil</button>
+                          </div>
+                        </div>
+                      `;
+                    }
+
+                    const ex = entry.kind === 'single' ? entry.exam : entry.items[0];
+                    if (!ex) return '';
                     const hasKey = hasAnyAnswerKey(ex.answer_key_json);
+                    const scanCnt = Number(ex.result_count ?? ex.scan_count ?? 0);
                     return `
                       <div class="list-item">
                         <div class="list-item-main">
-                          <div class="list-item-title">
-                            ${escapeHtml(ex.name)}
+                          <div class="exam-title-inline">
+                            <span>${escapeHtml(ex.name)}</span>
+                            <span class="exam-date-pill">📅 ${escapeHtml(formatDate(ex.exam_date))}</span>
                             ${
                               hasKey
                                 ? `<span class="badge badge-success">Anahtar Hazır</span>`
@@ -109,9 +293,9 @@ export async function renderExams(container) {
                             }
                           </div>
                           <div class="list-item-meta">
-                            <span>${escapeHtml(formatDate(ex.exam_date))}</span>
-                            <span>•</span>
                             <span>${escapeHtml(ex.template_name || '')}</span>
+                            <span>•</span>
+                            <span>Okuma: ${scanCnt}</span>
                             ${ex.school_name ? `<span>• ${escapeHtml(ex.school_name)}</span>` : ''}
                           </div>
                         </div>
@@ -130,6 +314,23 @@ export async function renderExams(container) {
       </section>
     </div>
   `;
+
+  if (state.focusCreateExam) {
+    state.focusCreateExam = false;
+    setTimeout(() => {
+      const target = document.getElementById('ex-pair-name') || document.getElementById('ex-name');
+      target?.focus();
+    }, 60);
+  }
+
+  container.querySelectorAll('[data-ex-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextMode = btn.dataset.exMode;
+      if (nextMode === state.examCreateMode) return;
+      state.examCreateMode = nextMode;
+      renderExams(container);
+    });
+  });
 
   document.getElementById('ex-nav-templates')?.addEventListener('click', () =>
     navigateTo('templates', { templatesSubTab: 'generator' })
@@ -158,6 +359,43 @@ export async function renderExams(container) {
   updateTplPreview();
   tplSelect?.addEventListener('change', updateTplPreview);
 
+  document.getElementById('exam-pair-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = document.getElementById('ex-pair-name').value.trim();
+    const exam_date = document.getElementById('ex-pair-date').value || today;
+    const schoolVal = document.getElementById('ex-pair-school').value;
+    const sozelTplVal = document.getElementById('ex-sozel-tpl').value;
+    const sayisalTplVal = document.getElementById('ex-sayisal-tpl').value;
+    if (!name) return;
+
+    const submitBtn = document.getElementById('ex-pair-submit');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const created = await api.createLgsExamPair({
+        name,
+        exam_date,
+        school_id: schoolVal ? Number(schoolVal) : null,
+        sozel_template_id: sozelTplVal ? Number(sozelTplVal) : null,
+        sayisal_template_id: sayisalTplVal ? Number(sayisalTplVal) : null,
+      });
+      showToast('2 oturumlu LGS denemesi oluşturuldu!', 'success');
+      await renderExams(container);
+      openGroupAnswerKeyModal(
+        {
+          groupId: created.group_id,
+          title: created.name || name,
+          examDate: created.exam_date || exam_date,
+          sozelExamId: created.sozel_exam?.id,
+          sayisalExamId: created.sayisal_exam?.id,
+        },
+        () => renderExams(container)
+      );
+    } catch (err) {
+      showToast(err.message, 'error');
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
   document.getElementById('exam-create-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = document.getElementById('ex-name').value.trim();
@@ -174,6 +412,24 @@ export async function renderExams(container) {
     } catch (err) {
       showToast(err.message, 'error');
     }
+  });
+
+  container.querySelectorAll('[data-group-ak]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const gid = btn.dataset.groupAk;
+      const grp = groupedEntries.find((g) => g.kind === 'group' && g.groupId === gid);
+      if (!grp) return;
+      openGroupAnswerKeyModal(
+        {
+          groupId: grp.groupId,
+          title: grp.title,
+          examDate: grp.examDate,
+          sozelExamId: grp.sozelExam?.id,
+          sayisalExamId: grp.sayisalExam?.id,
+        },
+        () => renderExams(container)
+      );
+    });
   });
 
   container.querySelectorAll('[data-ak-exam]').forEach((btn) => {
@@ -193,7 +449,33 @@ export async function renderExams(container) {
 
   container.querySelectorAll('[data-rep-exam]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      navigateTo('reports', { selectedReportExamId: Number(btn.dataset.repExam) });
+      navigateTo('reports', {
+        reportsSubTab: 'single',
+        selectedReportExamId: Number(btn.dataset.repExam),
+      });
+    });
+  });
+
+  container.querySelectorAll('[data-combined-sozel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      navigateTo('reports', {
+        reportsSubTab: 'combined',
+        combinedSozelExamId: Number(btn.dataset.combinedSozel),
+        combinedSayisalExamId: Number(btn.dataset.combinedSayisal),
+      });
+    });
+  });
+
+  container.querySelectorAll('[data-del-group]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Bu 2 oturumlu LGS denemesini (Sözel + Sayısal) ve tüm okuma sonuçlarını silmek istediğinize emin misiniz?')) return;
+      try {
+        await api.deleteExamGroup(btn.dataset.delGroup);
+        showToast('2 oturumlu LGS denemesi silindi', 'success');
+        renderExams(container);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
     });
   });
 
@@ -215,6 +497,156 @@ export async function renderExams(container) {
     state.pendingAnswerKeyExamId = null;
     openAnswerKeyEditor(id, () => renderExams(container));
   }
+}
+
+function openGroupAnswerKeyModal({ groupId, title, examDate, sozelExamId, sayisalExamId }, onSaved) {
+  detachAkKeyHandler();
+  const html = `
+    <div class="view-stack">
+      <div class="list-item" style="padding:10px 12px;">
+        <div class="list-item-main">
+          <div class="exam-title-inline">
+            <span>${escapeHtml(title || '2 Oturumlu LGS Denemesi')}</span>
+            <span class="exam-date-pill">📅 ${escapeHtml(formatDate(examDate))}</span>
+          </div>
+          <div class="list-item-meta">Sözel (50 soru) + Sayısal (40 soru) tek dosyadan otomatik ayrıştırılır</div>
+        </div>
+      </div>
+
+      <div class="ak-section-card">
+        <h3 class="card-title" style="font-size:0.94rem; margin-bottom:6px;">
+          ⚡ Tek Dosyadan 90 Soruluk Cevap Anahtarı Yükle (PDF / Görsel)
+        </h3>
+        <p class="card-subtitle" style="margin-bottom:10px;">
+          Sözel ve Sayısal cevapları (A &amp; B kitapçıkları dahil) tek seferde ayrıştırılıp her iki oturuma da kaydedilir.
+        </p>
+
+        <div class="form-grid form-grid-2" style="margin-bottom:10px;">
+          <label class="btn btn-primary" style="cursor:pointer;">
+            📄 Cevap Anahtarı PDF Yükle
+            <input id="grp-ak-pdf" type="file" accept="application/pdf,.pdf" class="hidden" />
+          </label>
+          <label class="btn btn-soft" style="cursor:pointer;">
+            📷 Görsel / Ekran Görüntüsü Yükle
+            <input id="grp-ak-img" type="file" accept="image/*" class="hidden" />
+          </label>
+        </div>
+
+        <div class="field" style="max-width:220px;">
+          <label for="grp-ak-booklet">Görsel Kitapçığı (Opsiyonel)</label>
+          <select id="grp-ak-booklet" class="select" style="min-height:38px;">
+            <option value="">Otomatik Algıla (A/B)</option>
+            <option value="A">A Kitapçığı</option>
+            <option value="B">B Kitapçığı</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="grp-ak-feedback" class="hidden"></div>
+
+      <div class="ak-section-card">
+        <h3 class="card-title" style="font-size:0.9rem; margin-bottom:8px;">✏️ Elle Düzenleme / Kontrol (Oturum Bazlı)</h3>
+        <div class="btn-row">
+          ${
+            sozelExamId
+              ? `<button type="button" id="grp-edit-sozel" class="btn btn-outline btn-sm">📘 Sözel Anahtarı Düzenle</button>`
+              : ''
+          }
+          ${
+            sayisalExamId
+              ? `<button type="button" id="grp-edit-sayisal" class="btn btn-outline btn-sm">📐 Sayısal Anahtarı Düzenle</button>`
+              : ''
+          }
+        </div>
+      </div>
+
+      <div class="btn-row" style="justify-content:flex-end;">
+        ${
+          sozelExamId
+            ? `<button type="button" id="grp-goto-scan" class="btn btn-primary">📷 Sözel Okumaya Geç</button>`
+            : ''
+        }
+        <button type="button" id="grp-close-btn" class="btn btn-soft">Tamam</button>
+      </div>
+    </div>
+  `;
+
+  openModal('Tek Dosyadan 90 Soruluk Cevap Anahtarı Yükle (PDF / Görsel)', html, (bodyEl) => {
+    const feedbackEl = bodyEl.querySelector('#grp-ak-feedback');
+
+    const showParseResult = (res) => {
+      const sozCnt = Number(res?.sozel_parsed ?? 0);
+      const sayCnt = Number(res?.sayisal_parsed ?? 0);
+      const warns = Array.isArray(res?.warnings) ? res.warnings : [];
+      if (feedbackEl) {
+        feedbackEl.className = 'ak-section-card';
+        feedbackEl.innerHTML = `
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px;">
+            <span class="badge badge-success">📘 Sözel: ${sozCnt} soru</span>
+            <span class="badge badge-secondary">📐 Sayısal: ${sayCnt} soru</span>
+            ${res?.saved ? `<span class="badge badge-primary">✓ Otomatik Kaydedildi</span>` : ''}
+          </div>
+          ${
+            warns.length
+              ? warns.map((w) => `<div style="font-size:0.8rem; color:var(--warning);">⚠️ ${escapeHtml(w)}</div>`).join('')
+              : `<div style="font-size:0.82rem; color:var(--success);">✓ Tüm cevaplar her iki oturuma başarıyla işlendi.</div>`
+          }
+        `;
+      }
+      if (sozCnt + sayCnt > 0) {
+        showToast(`Toplam ${sozCnt + sayCnt} soru cevap anahtarına kaydedildi!`, 'success');
+        if (onSaved) onSaved();
+      } else {
+        showToast(warns[0] || 'Dosyadan cevap ayrıştırılamadı.', 'warning', 4500);
+      }
+    };
+
+    bodyEl.querySelector('#grp-ak-pdf')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      showToast('90 soruluk PDF cevap anahtarı çözümleniyor...', 'info');
+      try {
+        const res = await api.parseGroupAnswerKeyPdf(groupId, file, true);
+        showParseResult(res);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        e.target.value = '';
+      }
+    });
+
+    bodyEl.querySelector('#grp-ak-img')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const booklet = bodyEl.querySelector('#grp-ak-booklet')?.value || '';
+      showToast('Görsel cevap anahtarı okunuyor...', 'info');
+      try {
+        const res = await api.parseGroupAnswerKeyImage(groupId, file, { autoSave: true, booklet });
+        showParseResult(res);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        e.target.value = '';
+      }
+    });
+
+    bodyEl.querySelector('#grp-edit-sozel')?.addEventListener('click', () => {
+      if (sozelExamId) openAnswerKeyEditor(sozelExamId, onSaved);
+    });
+
+    bodyEl.querySelector('#grp-edit-sayisal')?.addEventListener('click', () => {
+      if (sayisalExamId) openAnswerKeyEditor(sayisalExamId, onSaved);
+    });
+
+    bodyEl.querySelector('#grp-goto-scan')?.addEventListener('click', () => {
+      document.getElementById('modal-close')?.click();
+      navigateTo('exams-scan', { examsScanSubTab: 'scanner', selectedExamId: Number(sozelExamId) });
+    });
+
+    bodyEl.querySelector('#grp-close-btn')?.addEventListener('click', () => {
+      document.getElementById('modal-close')?.click();
+    });
+  });
 }
 
 function hasAnyAnswerKey(ak) {
@@ -501,7 +933,10 @@ async function openAnswerKeyEditor(examId, onSaved) {
       <div class="view-stack">
         <div class="list-item" style="padding:10px 12px;">
           <div class="list-item-main">
-            <div class="list-item-title">${escapeHtml(exam.name)}</div>
+            <div class="exam-title-inline">
+              <span>${escapeHtml(exam.name)}</span>
+              <span class="exam-date-pill">📅 ${escapeHtml(formatDate(exam.exam_date))}</span>
+            </div>
             <div class="list-item-meta">${sections.map((s) => `${escapeHtml(s.name)} (${s.question_count})`).join(' • ')}</div>
           </div>
         </div>
